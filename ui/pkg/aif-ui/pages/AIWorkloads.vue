@@ -14,6 +14,7 @@ import { PRODUCT } from '../config/suseai';
 import ClusterChips from '../formatters/ClusterChips.vue';
 import { getClusters } from '../services/cluster-service';
 import type { ClusterInfo } from '../types/rancher-types';
+import { listTokenFactorySetups, type TokenFactorySetupSummary } from '../services/token-factory-setup';
 
 const vm      = getCurrentInstance()!.proxy as any;
 const router  = vm.$router;
@@ -29,6 +30,7 @@ const sortBy     = ref('name-asc');
 const workloads  = ref<AIWorkload[]>([]);
 const blueprints = ref<Blueprint[]>([]);
 const clusters   = ref<ClusterInfo[]>([]);
+const tokenFactorySetups = ref<TokenFactorySetupSummary[]>([]);
 
 // ── Delete modal ───────────────────────────────────────────────────────────────
 const deleteModal = reactive({
@@ -147,14 +149,16 @@ async function refresh() {
     return;
   }
   try {
-    const [wlResult, bpResult, clResult] = await Promise.all([
+    const [wlResult, bpResult, clResult, tfResult] = await Promise.all([
       listAIWorkloads(),
       listBlueprints().catch(() => ({ items: [] as Blueprint[] })),
       getClusters(vm.$store).catch(() => [] as ClusterInfo[]),
+      listTokenFactorySetups().catch(() => [] as TokenFactorySetupSummary[]),
     ]);
     workloads.value  = wlResult.items || [];
     blueprints.value = bpResult.items || [];
     clusters.value   = clResult;
+    tokenFactorySetups.value = tfResult;
   } catch (e: any) {
     error.value = e?.message || 'Failed to load workloads';
   } finally {
@@ -190,6 +194,15 @@ onMounted(() => {
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer);
 });
+
+// ── Token Factory ──────────────────────────────────────────────────────────────
+function editTokenFactorySetup(name: string) {
+  router?.push({
+    name:   `c-cluster-${ PRODUCT }-token-factory-wizard`,
+    params: { cluster: cluster },
+    query:  { setup: name },
+  }).catch(() => {});
+}
 
 // ── Delete ─────────────────────────────────────────────────────────────────────
 function openDeleteModal(w: AIWorkload) {
@@ -430,6 +443,37 @@ async function executeUpgrade() {
           </table>
         </div>
       </div>
+
+      <!-- Token Factory setups: a separate section (not merged into the AIWorkload
+           table above — different shape: multiple models/clusters per setup,
+           no chart version) but still visible/manageable from Workloads. -->
+      <section v-if="tokenFactorySetups.length" class="token-factory-section">
+        <h2>Token Factory</h2>
+        <table class="table" role="table" aria-label="Token Factory setups">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Models</th>
+              <th>Clusters</th>
+              <th>Status</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in tokenFactorySetups" :key="s.name">
+              <td class="col-name">{{ s.name }}</td>
+              <td>{{ s.modelIds.length }} model(s)</td>
+              <td>{{ s.targetClusters.join(', ') || '—' }}</td>
+              <td>
+                <BadgeState :color="phaseBadgeColor(s.phase as any)" :icon="phaseBadgeIcon(s.phase as any)" :label="s.phase" />
+              </td>
+              <td class="text-right">
+                <button class="btn btn-sm role-secondary" type="button" @click="editTokenFactorySetup(s.name)">Edit</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
     </div>
 
     <!-- Delete confirmation modal -->
@@ -543,7 +587,12 @@ async function executeUpgrade() {
   font-size: 14px;
 }
 
-.workloads-table {
+.token-factory-section {
+  margin-top: 32px;
+  h2 { margin: 0 0 12px; font-size: 16px; }
+}
+
+.workloads-table, .token-factory-section {
   .table {
     width: 100%;
     border-collapse: collapse;

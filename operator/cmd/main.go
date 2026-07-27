@@ -47,6 +47,7 @@ import (
 	aiworkloadctrl "github.com/SUSE/aif-operator/internal/controller/aiworkload"
 	aiextensionctrl "github.com/SUSE/aif-operator/internal/controller/installaiextension"
 	settingsctrl "github.com/SUSE/aif-operator/internal/controller/settings"
+	tokenfactorydeploymentctrl "github.com/SUSE/aif-operator/internal/controller/tokenfactorydeployment"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -242,6 +243,13 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "AIWorkload")
 		os.Exit(1)
 	}
+	if err := (&tokenfactorydeploymentctrl.TokenFactoryDeploymentReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "TokenFactoryDeployment")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
@@ -257,6 +265,11 @@ func main() {
 	mux := http.NewServeMux()
 	api.NewSettingsHandler(mgr.GetClient(), operatorNamespace).Register(mux)
 	api.NewAIWorkloadHandler(mgr.GetClient()).Register(mux)
+	api.NewTokenFactoryDeploymentHandler(mgr.GetClient()).Register(mux)
+	api.NewGroupHandler(mgr.GetClient()).Register(mux)
+	api.NewModelAccessRuleHandler(mgr.GetClient()).Register(mux)
+	api.NewTokenQuotaPolicyHandler(mgr.GetClient()).Register(mux)
+	api.NewGuardrailPolicyHandler(mgr.GetClient()).Register(mux)
 	api.NewBlueprintHandler(mgr.GetClient()).Register(mux)
 	api.NewVersionHandler(version, commit, os.Getenv("CHART_VERSION")).Register(mux)
 	api.NewCatalogHandler(mgr.GetClient(), operatorNamespace).Register(mux)

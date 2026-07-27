@@ -60,6 +60,7 @@ rules:
   - blueprints
   - installaiextensions
   - settings
+  - tokenfactorydeployments
   verbs:
   - create
   - delete
@@ -73,6 +74,7 @@ rules:
   resources:
   - aiworkloads/finalizers
   - installaiextensions/finalizers
+  - tokenfactorydeployments/finalizers
   verbs:
   - update
 - apiGroups:
@@ -81,6 +83,7 @@ rules:
   - aiworkloads/status
   - installaiextensions/status
   - settings/status
+  - tokenfactorydeployments/status
   verbs:
   - get
   - patch

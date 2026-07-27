@@ -1,0 +1,100 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
+  name: apikeys.ai-factory.suse.com
+spec:
+  group: ai-factory.suse.com
+  names:
+    kind: ApiKey
+    listKind: ApiKeyList
+    plural: apikeys
+    shortNames:
+    - tfkey
+    singular: apikey
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.groupRef
+      name: Group
+      type: string
+    - jsonPath: .spec.revoked
+      name: Revoked
+      type: boolean
+    - jsonPath: .status.lastUsed
+      name: Last Used
+      type: date
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ApiKey is the Schema for the apikeys API (Token Factory).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ApiKeySpec defines the desired state of an ApiKey. The plaintext key is
+              never stored in the CR; SecretRef points at a Secret holding only the
+              key's hash, following the same indirection SettingsSpec uses for
+              registry credentials.
+            properties:
+              groupRef:
+                description: GroupRef is the name of the Group this key authenticates
+                  as.
+                minLength: 1
+                type: string
+              revoked:
+                description: Revoked marks the key as no longer valid.
+                type: boolean
+              secretRef:
+                description: SecretRef references the Secret key holding the API key's
+                  hash.
+                properties:
+                  key:
+                    description: Key is the key within the Secret.
+                    type: string
+                  name:
+                    description: Name is the Secret name.
+                    type: string
+                required:
+                - key
+                - name
+                type: object
+            required:
+            - groupRef
+            - secretRef
+            type: object
+          status:
+            description: ApiKeyStatus defines the observed state of an ApiKey.
+            properties:
+              lastUsed:
+                description: LastUsed is when the key last successfully authenticated
+                  a request.
+                format: date-time
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

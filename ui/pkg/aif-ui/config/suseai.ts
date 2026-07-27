@@ -115,16 +115,17 @@ export const NAVIGATION_ITEMS: NavItem[] = [
 
 // === Page Definitions ===
 export const PAGE_TYPES = {
-  OVERVIEW:     'overview',
-  APPS:         'apps',
-  MODELS:       'models',
-  INSTALL:      'install',
-  MANAGE:       'manage',
-  REPOSITORIES: 'repositories',
-  BLUEPRINTS:   'blueprints',
-  WORKLOADS:    'workloads',
-  SETTINGS:     'settings',
-  ABOUT:        'about',
+  OVERVIEW:      'overview',
+  APPS:          'apps',
+  MODELS:        'models',
+  TOKEN_FACTORY: 'token-factory',
+  INSTALL:       'install',
+  MANAGE:        'manage',
+  REPOSITORIES:  'repositories',
+  BLUEPRINTS:    'blueprints',
+  WORKLOADS:     'workloads',
+  SETTINGS:      'settings',
+  ABOUT:         'about',
 } as const;
 
 export type PageType = typeof PAGE_TYPES[keyof typeof PAGE_TYPES];
@@ -174,6 +175,15 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.TOKEN_FACTORY,
+    label: 'Token Factory',
+    route: {
+      name:   `c-cluster-${PRODUCT}-${PAGE_TYPES.TOKEN_FACTORY}`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.WORKLOADS,
     label: 'Workloads',
     route: {
@@ -204,17 +214,18 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
 
 // Explicit sidebar ordering: higher weight = higher in the list.
 export const NAV_WEIGHTS: Record<string, number> = {
-  [PAGE_TYPES.OVERVIEW]:   50,
-  [PAGE_TYPES.APPS]:       40,
-  [PAGE_TYPES.MODELS]:     35,
-  [PAGE_TYPES.BLUEPRINTS]: 30,
-  [PAGE_TYPES.WORKLOADS]:  20,
-  [PAGE_TYPES.SETTINGS]:   10,
-  [PAGE_TYPES.ABOUT]:      5,
+  [PAGE_TYPES.OVERVIEW]:      50,
+  [PAGE_TYPES.APPS]:          40,
+  [PAGE_TYPES.MODELS]:        35,
+  [PAGE_TYPES.BLUEPRINTS]:    30,
+  [PAGE_TYPES.TOKEN_FACTORY]: 25,
+  [PAGE_TYPES.WORKLOADS]:     20,
+  [PAGE_TYPES.SETTINGS]:      10,
+  [PAGE_TYPES.ABOUT]:         5,
 };
 
 // === Basic Types Configuration ===
-export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.MODELS, PAGE_TYPES.BLUEPRINTS, PAGE_TYPES.WORKLOADS, PAGE_TYPES.SETTINGS, PAGE_TYPES.ABOUT];
+export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.MODELS, PAGE_TYPES.BLUEPRINTS, PAGE_TYPES.TOKEN_FACTORY, PAGE_TYPES.WORKLOADS, PAGE_TYPES.SETTINGS, PAGE_TYPES.ABOUT];
 
 // === Product Metadata ===
 export const PRODUCT_METADATA = {

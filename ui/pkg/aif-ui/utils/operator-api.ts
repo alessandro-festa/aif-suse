@@ -1,5 +1,10 @@
 import { operatorFetch } from './operator-config';
 import type { AIWorkload, AIWorkloadSpec, AIWorkloadStatus, RegistryCredentials } from '../types/aiworkload-types';
+import type {
+  TokenFactoryDeployment, TokenFactoryDeploymentSpec, TokenFactoryDeploymentStatus,
+  Group, GroupSpec, ModelAccessRule, ModelAccessRuleSpec,
+  TokenQuotaPolicy, TokenQuotaPolicySpec, GuardrailPolicy, GuardrailPolicySpec,
+} from '../types/token-factory-types';
 
 export function getSettings(): Promise<any> {
   return operatorFetch('/api/v1/settings');
@@ -56,6 +61,111 @@ export function deleteAIWorkload(namespace: string, name: string): Promise<void>
     `/api/v1/namespaces/${ encodeURIComponent(namespace) }/aiworkloads/${ encodeURIComponent(name) }`,
     { method: 'DELETE' },
   );
+}
+
+export function createTokenFactoryDeployment(
+  namespace: string,
+  name:      string,
+  spec:      TokenFactoryDeploymentSpec,
+  status?:   TokenFactoryDeploymentStatus,
+): Promise<TokenFactoryDeployment> {
+  return operatorFetch(`/api/v1/namespaces/${ encodeURIComponent(namespace) }/tokenfactory-deployments`, {
+    method: 'POST',
+    body:   JSON.stringify({ metadata: { name }, spec, status }),
+  });
+}
+
+export function updateTokenFactoryDeployment(
+  namespace: string,
+  name:      string,
+  spec:      TokenFactoryDeploymentSpec,
+  status?:   TokenFactoryDeploymentStatus,
+): Promise<TokenFactoryDeployment> {
+  return operatorFetch(
+    `/api/v1/namespaces/${ encodeURIComponent(namespace) }/tokenfactory-deployments/${ encodeURIComponent(name) }`,
+    {
+      method: 'PATCH',
+      body:   JSON.stringify({ metadata: { name }, spec, status }),
+    },
+  );
+}
+
+export function listTokenFactoryDeployments(): Promise<{ items: TokenFactoryDeployment[] }> {
+  return operatorFetch('/api/v1/tokenfactory-deployments');
+}
+
+export function deleteTokenFactoryDeployment(namespace: string, name: string): Promise<void> {
+  return operatorFetch(
+    `/api/v1/namespaces/${ encodeURIComponent(namespace) }/tokenfactory-deployments/${ encodeURIComponent(name) }`,
+    { method: 'DELETE' },
+  );
+}
+
+// --- Group / ModelAccessRule / TokenQuotaPolicy / GuardrailPolicy --------
+// Cluster-scoped CRUD (no namespace segment) — mirror
+// operator/internal/api/{group,modelaccessrule,tokenquotapolicy,guardrailpolicy}.go.
+
+export function listGroups(): Promise<{ items: Group[] }> {
+  return operatorFetch('/api/v1/groups');
+}
+export function getGroup(name: string): Promise<Group> {
+  return operatorFetch(`/api/v1/groups/${ encodeURIComponent(name) }`);
+}
+export function createGroup(name: string, spec: GroupSpec): Promise<Group> {
+  return operatorFetch('/api/v1/groups', { method: 'POST', body: JSON.stringify({ metadata: { name }, spec }) });
+}
+export function updateGroup(name: string, spec: GroupSpec): Promise<Group> {
+  return operatorFetch(`/api/v1/groups/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec }),
+  });
+}
+export function deleteGroup(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/groups/${ encodeURIComponent(name) }`, { method: 'DELETE' });
+}
+
+export function listModelAccessRules(): Promise<{ items: ModelAccessRule[] }> {
+  return operatorFetch('/api/v1/model-access-rules');
+}
+export function createModelAccessRule(name: string, spec: ModelAccessRuleSpec): Promise<ModelAccessRule> {
+  return operatorFetch('/api/v1/model-access-rules', { method: 'POST', body: JSON.stringify({ metadata: { name }, spec }) });
+}
+export function updateModelAccessRule(name: string, spec: ModelAccessRuleSpec): Promise<ModelAccessRule> {
+  return operatorFetch(`/api/v1/model-access-rules/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec }),
+  });
+}
+export function deleteModelAccessRule(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/model-access-rules/${ encodeURIComponent(name) }`, { method: 'DELETE' });
+}
+
+export function listTokenQuotaPolicies(): Promise<{ items: TokenQuotaPolicy[] }> {
+  return operatorFetch('/api/v1/token-quota-policies');
+}
+export function createTokenQuotaPolicy(name: string, spec: TokenQuotaPolicySpec): Promise<TokenQuotaPolicy> {
+  return operatorFetch('/api/v1/token-quota-policies', { method: 'POST', body: JSON.stringify({ metadata: { name }, spec }) });
+}
+export function updateTokenQuotaPolicy(name: string, spec: TokenQuotaPolicySpec): Promise<TokenQuotaPolicy> {
+  return operatorFetch(`/api/v1/token-quota-policies/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec }),
+  });
+}
+export function deleteTokenQuotaPolicy(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/token-quota-policies/${ encodeURIComponent(name) }`, { method: 'DELETE' });
+}
+
+export function listGuardrailPolicies(): Promise<{ items: GuardrailPolicy[] }> {
+  return operatorFetch('/api/v1/guardrail-policies');
+}
+export function createGuardrailPolicy(name: string, spec: GuardrailPolicySpec): Promise<GuardrailPolicy> {
+  return operatorFetch('/api/v1/guardrail-policies', { method: 'POST', body: JSON.stringify({ metadata: { name }, spec }) });
+}
+export function updateGuardrailPolicy(name: string, spec: GuardrailPolicySpec): Promise<GuardrailPolicy> {
+  return operatorFetch(`/api/v1/guardrail-policies/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec }),
+  });
+}
+export function deleteGuardrailPolicy(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/guardrail-policies/${ encodeURIComponent(name) }`, { method: 'DELETE' });
 }
 
 export function publishToFleetGit(bundleName: string, bundleYAML: string): Promise<{ commit: string }> {

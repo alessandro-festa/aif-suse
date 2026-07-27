@@ -41,7 +41,6 @@ export default [
     meta:      { product: PRODUCT, category: 'models' }
   },
 
-
   // Install flow (step-based wizard)
   {
     name:      `c-cluster-${PRODUCT}-${PAGE_TYPES.INSTALL}`,
@@ -107,6 +106,22 @@ export default [
     path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.BLUEPRINTS }/install`,
     component: () => import('./pages/BlueprintInstall.vue'),
     meta:      { product: PRODUCT, category: 'blueprint-install' }
+  },
+
+  // Token Factory — landing dashboard listing existing setups, and the
+  // combined Clusters/Nodes → Rules → Models → Guardrails → Review wizard
+  // to create/edit one (id passed via ?setup= for edit mode).
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.TOKEN_FACTORY }`,
+    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TOKEN_FACTORY }`,
+    component: () => import('./pages/TokenFactory.vue'),
+    meta:      { product: PRODUCT, category: 'token-factory' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-token-factory-wizard`,
+    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TOKEN_FACTORY }/wizard`,
+    component: () => import('./pages/TokenFactoryWizard.vue'),
+    meta:      { product: PRODUCT, category: 'token-factory' }
   },
 
   // AI Workloads page - all deployed workloads across Apps and Blueprints
