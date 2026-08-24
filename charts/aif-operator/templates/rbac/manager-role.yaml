@@ -12,7 +12,12 @@ rules:
     verbs:
       - create
       - get
+      # `list`/`watch`/`update` are required by the aitenant reconciler, which
+      # server-side-applies the tenant's target namespace before its children.
+      - list
       - patch
+      - update
+      - watch
   - apiGroups:
       - ""
     resources:
@@ -182,6 +187,7 @@ rules:
   - apiGroups:
       - ai-factory.suse.com
     resources:
+      - aitenants
       - aiworkloads
       - apikeys
     verbs:
@@ -195,6 +201,7 @@ rules:
   - apiGroups:
       - ai-factory.suse.com
     resources:
+      - aitenants/status
       - aiworkloads/status
       - apikeys/status
     verbs:
