@@ -96,7 +96,7 @@ type Reconciler struct {
 // +kubebuilder:rbac:groups=ai-factory.suse.com,resources=modelaccessrules,verbs=get;list;watch
 // +kubebuilder:rbac:groups=ai-factory.suse.com,resources=tokenquotapolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups=ai-factory.suse.com,resources=settings,verbs=get;list;watch
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;delete
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	l := log.FromContext(ctx)
@@ -200,6 +200,15 @@ func (r *Reconciler) handleDeletion(ctx context.Context, key *aiplatformv1alpha1
 			if err := gw.DeleteKey(ctx, token); err != nil && !stderrors.Is(err, litellm.ErrNotFound) {
 				return ctrl.Result{}, fmt.Errorf("delete key at the gateway: %w", err)
 			}
+		}
+	}
+
+	// The hash Secret outlives the gateway call on purpose: it is how the key
+	// is identified above, so it can only go once the credential is withdrawn.
+	if ref := key.Spec.SecretRef; ref.Name != "" {
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: ref.Name, Namespace: r.OperatorNamespace}}
+		if err := r.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, fmt.Errorf("delete key secret %s: %w", ref.Name, err)
 		}
 	}
 

@@ -288,6 +288,7 @@ func main() {
 	api.NewModelAccessRuleHandler(mgr.GetClient()).Register(mux)
 	api.NewTokenQuotaPolicyHandler(mgr.GetClient()).Register(mux)
 	api.NewGuardrailPolicyHandler(mgr.GetClient()).Register(mux)
+	api.NewApiKeyHandler(mgr.GetClient(), operatorNamespace).Register(mux)
 	api.NewBlueprintHandler(mgr.GetClient()).Register(mux)
 	api.NewVersionHandler(version, commit, os.Getenv("CHART_VERSION")).Register(mux)
 	api.NewCatalogHandler(mgr.GetClient(), operatorNamespace).Register(mux)

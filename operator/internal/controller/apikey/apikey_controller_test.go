@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -292,6 +293,11 @@ func TestReconcile_DeletionRemovesTheKeyFromTheGateway(t *testing.T) {
 	var got aiplatformv1alpha1.ApiKey
 	if err := c.Get(context.Background(), types.NamespacedName{Name: "k1"}, &got); err == nil {
 		t.Errorf("ApiKey still present with finalizers %v", got.Finalizers)
+	}
+	var secret corev1.Secret
+	err := c.Get(context.Background(), types.NamespacedName{Namespace: testOperatorNS, Name: "k1-token"}, &secret)
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("hash secret should be gone once the credential is withdrawn: err=%v", err)
 	}
 }
 
