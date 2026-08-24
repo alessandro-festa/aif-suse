@@ -14,7 +14,7 @@ import { PRODUCT } from '../config/suseai';
 import ClusterChips from '../formatters/ClusterChips.vue';
 import { getClusters } from '../services/cluster-service';
 import type { ClusterInfo } from '../types/rancher-types';
-import { listTokenFactorySetups, type TokenFactorySetupSummary } from '../services/token-factory-setup';
+import { listTenants, type TenantSummary } from '../services/tenant';
 
 const vm      = getCurrentInstance()!.proxy as any;
 const router  = vm.$router;
@@ -30,7 +30,7 @@ const sortBy     = ref('name-asc');
 const workloads  = ref<AIWorkload[]>([]);
 const blueprints = ref<Blueprint[]>([]);
 const clusters   = ref<ClusterInfo[]>([]);
-const tokenFactorySetups = ref<TokenFactorySetupSummary[]>([]);
+const tenants    = ref<TenantSummary[]>([]);
 
 // ── Delete modal ───────────────────────────────────────────────────────────────
 const deleteModal = reactive({
@@ -149,16 +149,16 @@ async function refresh() {
     return;
   }
   try {
-    const [wlResult, bpResult, clResult, tfResult] = await Promise.all([
+    const [wlResult, bpResult, clResult, tnResult] = await Promise.all([
       listAIWorkloads(),
       listBlueprints().catch(() => ({ items: [] as Blueprint[] })),
       getClusters(vm.$store).catch(() => [] as ClusterInfo[]),
-      listTokenFactorySetups().catch(() => [] as TokenFactorySetupSummary[]),
+      listTenants().catch(() => [] as TenantSummary[]),
     ]);
     workloads.value  = wlResult.items || [];
     blueprints.value = bpResult.items || [];
     clusters.value   = clResult;
-    tokenFactorySetups.value = tfResult;
+    tenants.value    = tnResult;
   } catch (e: any) {
     error.value = e?.message || 'Failed to load workloads';
   } finally {
@@ -195,12 +195,12 @@ onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer);
 });
 
-// ── Token Factory ──────────────────────────────────────────────────────────────
-function editTokenFactorySetup(name: string) {
+// ── Tenants ────────────────────────────────────────────────────────────────────
+function editTenant(name: string) {
   router?.push({
-    name:   `c-cluster-${ PRODUCT }-token-factory-wizard`,
+    name:   `c-cluster-${ PRODUCT }-tenant-wizard`,
     params: { cluster: cluster },
-    query:  { setup: name },
+    query:  { tenant: name },
   }).catch(() => {});
 }
 
@@ -444,12 +444,12 @@ async function executeUpgrade() {
         </div>
       </div>
 
-      <!-- Token Factory setups: a separate section (not merged into the AIWorkload
-           table above — different shape: multiple models/clusters per setup,
-           no chart version) but still visible/manageable from Workloads. -->
-      <section v-if="tokenFactorySetups.length" class="token-factory-section">
-        <h2>Token Factory</h2>
-        <table class="table" role="table" aria-label="Token Factory setups">
+      <!-- Tenants: a separate section (not merged into the AIWorkload table
+           above — different shape: multiple models/clusters per tenant, no
+           chart version) but still visible/manageable from Workloads. -->
+      <section v-if="tenants.length" class="tenants-section">
+        <h2>Tenants</h2>
+        <table class="table" role="table" aria-label="Tenants">
           <thead>
             <tr>
               <th>Name</th>
@@ -460,15 +460,15 @@ async function executeUpgrade() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="s in tokenFactorySetups" :key="s.name">
-              <td class="col-name">{{ s.name }}</td>
-              <td>{{ s.modelIds.length }} model(s)</td>
-              <td>{{ s.targetClusters.join(', ') || '—' }}</td>
+            <tr v-for="t in tenants" :key="t.name">
+              <td class="col-name">{{ t.displayName }}</td>
+              <td>{{ t.modelIds.length }} model(s)</td>
+              <td>{{ t.targetClusters.join(', ') || '—' }}</td>
               <td>
-                <BadgeState :color="phaseBadgeColor(s.phase as any)" :icon="phaseBadgeIcon(s.phase as any)" :label="s.phase" />
+                <BadgeState :color="phaseBadgeColor(t.phase as any)" :icon="phaseBadgeIcon(t.phase as any)" :label="t.phase" />
               </td>
               <td class="text-right">
-                <button class="btn btn-sm role-secondary" type="button" @click="editTokenFactorySetup(s.name)">Edit</button>
+                <button class="btn btn-sm role-secondary" type="button" @click="editTenant(t.name)">Edit</button>
               </td>
             </tr>
           </tbody>
@@ -587,12 +587,12 @@ async function executeUpgrade() {
   font-size: 14px;
 }
 
-.token-factory-section {
+.tenants-section {
   margin-top: 32px;
   h2 { margin: 0 0 12px; font-size: 16px; }
 }
 
-.workloads-table, .token-factory-section {
+.workloads-table, .tenants-section {
   .table {
     width: 100%;
     border-collapse: collapse;

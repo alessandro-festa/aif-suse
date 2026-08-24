@@ -5,6 +5,13 @@ import type {
   Group, GroupSpec, ModelAccessRule, ModelAccessRuleSpec,
   TokenQuotaPolicy, TokenQuotaPolicySpec, GuardrailPolicy, GuardrailPolicySpec,
 } from '../types/token-factory-types';
+import type { AITenant, AITenantSpec } from '../types/tenant-types';
+
+/** Response of POST /api/v1/api-keys — `key` is shown once and never returned again. */
+export interface IssuedApiKey {
+  apiKey: { metadata: { name: string }; spec: { groupRef: string } };
+  key:    string;
+}
 
 export function getSettings(): Promise<any> {
   return operatorFetch('/api/v1/settings');
@@ -99,6 +106,39 @@ export function deleteTokenFactoryDeployment(namespace: string, name: string): P
     `/api/v1/namespaces/${ encodeURIComponent(namespace) }/tokenfactory-deployments/${ encodeURIComponent(name) }`,
     { method: 'DELETE' },
   );
+}
+
+// --- AITenant -----------------------------------------------------------
+// Cluster-scoped CRUD — mirrors operator/internal/api/aitenant.go. The tenant
+// is the only object the Tenants UI writes; its controller creates the child
+// CRs the calls below this point deal with.
+
+export function listAITenants(): Promise<{ items: AITenant[] }> {
+  return operatorFetch('/api/v1/tenants');
+}
+export function getAITenant(name: string): Promise<AITenant> {
+  return operatorFetch(`/api/v1/tenants/${ encodeURIComponent(name) }`);
+}
+export function createAITenant(name: string, spec: AITenantSpec): Promise<AITenant> {
+  return operatorFetch('/api/v1/tenants', { method: 'POST', body: JSON.stringify({ metadata: { name }, spec }) });
+}
+export function updateAITenant(name: string, spec: AITenantSpec): Promise<AITenant> {
+  return operatorFetch(`/api/v1/tenants/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec }),
+  });
+}
+export function deleteAITenant(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/tenants/${ encodeURIComponent(name) }`, { method: 'DELETE' });
+}
+
+// --- ApiKey -------------------------------------------------------------
+// issueApiKey is the only call that ever returns a plaintext key; it is not
+// stored anywhere and cannot be retrieved again (see internal/api/apikey.go).
+
+export function issueApiKey(name: string, groupRef: string): Promise<IssuedApiKey> {
+  return operatorFetch('/api/v1/api-keys', {
+    method: 'POST', body: JSON.stringify({ metadata: { name }, spec: { groupRef } }),
+  });
 }
 
 // --- Group / ModelAccessRule / TokenQuotaPolicy / GuardrailPolicy --------

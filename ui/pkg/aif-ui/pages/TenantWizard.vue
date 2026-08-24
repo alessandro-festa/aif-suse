@@ -2,15 +2,15 @@
   <main class="main-layout">
     <div class="outlet">
       <a class="back-link" role="button" tabindex="0" @click="goBack" @keydown.enter="goBack">
-        <i class="icon icon-chevron-left" /> Back to Token Factory
+        <i class="icon icon-chevron-left" /> Back to Tenants
       </a>
 
       <div v-if="loadingEdit" class="loading-state">
-        <i class="icon icon-spinner icon-spin" aria-hidden="true" /> Loading setup…
+        <i class="icon icon-spinner icon-spin" aria-hidden="true" /> Loading tenant…
       </div>
 
       <section v-else class="card wizard">
-        <h2>{{ isEdit ? `Edit Token Factory — ${ setupName }` : 'Create Token Factory' }}</h2>
+        <h2>{{ isEdit ? `Edit tenant — ${ displayName || tenantName }` : 'Create Tenant' }}</h2>
 
         <ol class="steps">
           <li
@@ -22,10 +22,49 @@
           </li>
         </ol>
 
-        <!-- Step 0 · Clusters/Nodes -->
+        <!-- Step 0 · Tenant -->
         <div v-show="currentStep === 0">
-          <h3 class="step-heading">Step 1 · Clusters &amp; nodes</h3>
-          <p class="step-hint">Pick every cluster this Token Factory should serve models from.</p>
+          <h3 class="step-heading">Step 1 · Tenant</h3>
+          <p class="step-hint">Who this tenant is, and who gets charged for what it consumes.</p>
+
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Tenant name</span>
+              <input type="text" v-model="tenantName" class="form-control" :disabled="isEdit" placeholder="acme" />
+              <span class="field-hint">Lowercase letters, digits and dashes. Cannot be changed later.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Display name</span>
+              <input type="text" v-model="displayName" class="form-control" placeholder="Acme Corporation" />
+            </label>
+            <label class="field span2">
+              <span class="field-label">Description</span>
+              <input type="text" v-model="description" class="form-control" placeholder="Chat assistants for the retail apps" />
+            </label>
+            <label class="field">
+              <span class="field-label">Cost centre</span>
+              <input type="text" v-model="costCentre" class="form-control" placeholder="CC-4711" />
+            </label>
+            <label class="field">
+              <span class="field-label">Billing reference</span>
+              <input type="text" v-model="billingRef" class="form-control" placeholder="SUB-2026-0042" />
+            </label>
+            <label class="field">
+              <span class="field-label">Namespace</span>
+              <input type="text" v-model="namespace" class="form-control" :placeholder="defaultNamespace" />
+              <span class="field-hint">The tenant's isolation boundary on every target cluster. Defaults to {{ defaultNamespace }}.</span>
+            </label>
+          </div>
+
+          <div v-if="stepErrors.tenant.length" class="banner bg-warning">
+            <ul class="err-list"><li v-for="(e, i) in stepErrors.tenant" :key="i">{{ e }}</li></ul>
+          </div>
+        </div>
+
+        <!-- Step 1 · Placement -->
+        <div v-show="currentStep === 1">
+          <h3 class="step-heading">Step 2 · Placement</h3>
+          <p class="step-hint">Pick every cluster this tenant should be served from.</p>
 
           <div v-if="clustersLoading" class="loading-state">
             <i class="icon icon-spinner icon-spin" aria-hidden="true" /> Detecting cluster GPUs…
@@ -60,16 +99,16 @@
           </div>
         </div>
 
-        <!-- Step 1 · Rules -->
-        <div v-show="currentStep === 1">
-          <h3 class="step-heading">Step 2 · Rules</h3>
-          <p class="step-hint">Which groups may use these models, and their token quota.</p>
+        <!-- Step 2 · Access & quota -->
+        <div v-show="currentStep === 2">
+          <h3 class="step-heading">Step 3 · Access &amp; quota</h3>
+          <p class="step-hint">Which groups may use this tenant's models, and their token quota.</p>
 
           <div v-for="(rule, i) in rules" :key="i" class="rule-row">
             <div class="form-grid">
               <label class="field">
                 <span class="field-label">Group</span>
-                <select v-model="rule.groupName" class="form-control" @change="onGroupSelect(rule, $event)">
+                <select v-model="rule.groupName" class="form-control">
                   <option value="">New group…</option>
                   <option v-for="g in existingGroups" :key="g" :value="g">{{ g }}</option>
                 </select>
@@ -99,10 +138,10 @@
           <button class="btn btn-sm role-secondary" type="button" @click="addRule">+ Add another group</button>
         </div>
 
-        <!-- Step 2 · Models -->
-        <div v-show="currentStep === 2">
-          <h3 class="step-heading">Step 3 · Models</h3>
-          <p class="step-hint">Pick every model this Token Factory exposes; hardware settings apply to all of them.</p>
+        <!-- Step 3 · Models -->
+        <div v-show="currentStep === 3">
+          <h3 class="step-heading">Step 4 · Models</h3>
+          <p class="step-hint">Pick every model this tenant exposes; hardware settings apply to all of them.</p>
 
           <div v-if="modelsLoading" class="loading-state">
             <i class="icon icon-spinner icon-spin" aria-hidden="true" /> Loading model catalog…
@@ -120,9 +159,9 @@
           <div v-if="selectedModelIds.length > 1" class="reply-order">
             <span class="field-label">Reply order</span>
             <p class="field-hint">
-              Which model answers first if more than one can serve a request. Not enforced yet —
-              recorded for the future unified gateway (Token Factory masterplan Phase 3); AIBrix
-              itself has no concept of trying one model before another.
+              Which model answers first if more than one can serve a request. Recorded as each
+              deployment's priority for the meta-gateway; AIBrix itself has no concept of trying
+              one model before another.
             </p>
             <ol class="reorder-list">
               <li v-for="(id, i) in selectedModelIds" :key="id">
@@ -189,9 +228,9 @@
           </div>
         </div>
 
-        <!-- Step 3 · Guardrails -->
-        <div v-show="currentStep === 3">
-          <h3 class="step-heading">Step 4 · Guardrails</h3>
+        <!-- Step 4 · Guardrails -->
+        <div v-show="currentStep === 4">
+          <h3 class="step-heading">Step 5 · Guardrails</h3>
           <p class="step-hint">
             Placeholder for now — no enforcement engine exists yet; this just records the policy
             to reference later.
@@ -212,22 +251,14 @@
           </div>
         </div>
 
-        <!-- Step 4 · Review -->
-        <div v-show="currentStep === 4">
-          <h3 class="step-heading">Step 5 · Review</h3>
-
-          <div class="form-grid deploy-target">
-            <label class="field">
-              <span class="field-label">Setup name</span>
-              <input type="text" v-model="setupName" class="form-control" :disabled="isEdit || deploying || deployDone" />
-            </label>
-            <label class="field">
-              <span class="field-label">Namespace</span>
-              <input type="text" v-model="namespace" class="form-control" :disabled="deploying || deployDone" />
-            </label>
-          </div>
+        <!-- Step 5 · Review -->
+        <div v-show="currentStep === 5">
+          <h3 class="step-heading">Step 6 · Review</h3>
 
           <div class="spec-grid review-grid">
+            <div class="spec"><span class="spec-label">Tenant</span><span>{{ displayName || tenantName }} ({{ tenantName }})</span></div>
+            <div class="spec"><span class="spec-label">Billing</span><span>{{ [costCentre, billingRef].filter(Boolean).join(' · ') || '—' }}</span></div>
+            <div class="spec"><span class="spec-label">Namespace</span><span>{{ namespace || defaultNamespace }}</span></div>
             <div class="spec"><span class="spec-label">Clusters</span><span>{{ targetClusters.join(', ') || '—' }}</span></div>
             <div class="spec"><span class="spec-label">Nodes × GPUs</span><span>{{ nodesPerCluster }} × {{ gpuPerNode }}</span></div>
             <div class="spec"><span class="spec-label">Models (reply order)</span><span>{{ selectedModelIds.map(modelTitle).join(' → ') || '—' }}</span></div>
@@ -247,29 +278,87 @@
           </div>
           <div v-if="deployDone && !deployError" class="banner bg-success">
             <i class="icon icon-checkmark" aria-hidden="true" />
-            <span>Token Factory <strong>{{ setupName }}</strong> {{ isEdit ? 'updated' : 'created' }}.</span>
+            <span>Tenant <strong>{{ tenantName }}</strong> {{ isEdit ? 'updated' : 'created' }}. Continue to issue an API key.</span>
+          </div>
+        </div>
+
+        <!-- Step 6 · Endpoint -->
+        <div v-show="currentStep === 6">
+          <h3 class="step-heading">Step 7 · Endpoint</h3>
+          <p class="step-hint">
+            One OpenAI-compatible endpoint per tenant. Keys are issued per group and shown once —
+            the operator only ever stores their hash.
+          </p>
+
+          <div class="spec-grid review-grid">
+            <div class="spec">
+              <span class="spec-label">Endpoint</span>
+              <span class="endpoint-url">{{ endpointUrl || 'Waiting for the controller to report it…' }}</span>
+            </div>
+          </div>
+          <button class="btn btn-sm role-secondary" type="button" :disabled="refreshingStatus" @click="refreshStatus">
+            <i v-if="refreshingStatus" class="icon icon-spinner icon-spin" aria-hidden="true" /> Refresh
+          </button>
+
+          <div class="key-issue">
+            <span class="field-label">Issue an API key</span>
+            <p class="field-hint">
+              A key authenticates as one group, and reaches exactly the models that group's rule
+              grants it.
+            </p>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">Group</span>
+                <select v-model="keyGroup" class="form-control">
+                  <option v-for="g in tenantGroups" :key="g" :value="g">{{ g }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Key name</span>
+                <input type="text" v-model="keyName" class="form-control" placeholder="acme-prod" />
+              </label>
+            </div>
+            <button class="btn role-primary" type="button" :disabled="!canIssueKey || issuingKey" @click="doIssueKey">
+              <i v-if="issuingKey" class="icon icon-spinner icon-spin" aria-hidden="true" />
+              {{ issuingKey ? 'Issuing…' : 'Issue key' }}
+            </button>
+
+            <div v-if="keyError" class="banner bg-error">
+              <i class="icon icon-error" aria-hidden="true" /> <span>{{ keyError }}</span>
+            </div>
+            <div v-if="issuedKey" class="banner bg-success issued-key">
+              <div>
+                <strong>Copy this key now — it is never shown again.</strong>
+                <code>{{ issuedKey }}</code>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="existingKeys.length" class="existing-keys">
+            <span class="field-label">Keys already issued for this tenant</span>
+            <ul class="key-list"><li v-for="k in existingKeys" :key="k">{{ k }}</li></ul>
           </div>
         </div>
 
         <!-- Footer -->
         <div class="wizard-footer">
           <div class="footer-left">
-            <button class="btn role-secondary" type="button" @click="goBack">Cancel</button>
+            <button class="btn role-secondary" type="button" @click="goBack">{{ deployDone ? 'Close' : 'Cancel' }}</button>
             <button v-if="currentStep > 0" class="btn role-secondary" type="button" @click="back">Back</button>
           </div>
           <div class="footer-right">
-            <button v-if="currentStep < WIZARD_STEPS.length - 1" class="btn role-primary" type="button" :disabled="!canAdvance" @click="next">
+            <button v-if="currentStep < REVIEW_STEP" class="btn role-primary" type="button" :disabled="!canAdvance" @click="next">
               Next
             </button>
             <button
-              v-if="currentStep === WIZARD_STEPS.length - 1"
+              v-if="currentStep === REVIEW_STEP"
               class="btn role-primary"
               type="button"
-              :disabled="!canDeploy || deploying || deployDone"
+              :disabled="!canDeploy || deploying"
               @click="doDeploy"
             >
               <i v-if="deploying" class="icon icon-spinner icon-spin" aria-hidden="true" />
-              {{ deploying ? 'Saving…' : (deployDone ? 'Saved' : (isEdit ? 'Save' : 'Deploy')) }}
+              {{ deploying ? 'Saving…' : (deployDone ? 'Continue' : (isEdit ? 'Save' : 'Deploy')) }}
             </button>
           </div>
         </div>
@@ -282,21 +371,24 @@
 import { defineComponent, computed, getCurrentInstance, onMounted, reactive, ref, watch } from 'vue';
 import type { ModelCatalogEntry } from '../types/model-catalog';
 import { fetchModelsCatalog } from '../services/models-catalog';
-import { getClusterGpuInfo, gpuCompatVerdict, type ClusterGpuInfo } from '../services/cluster-gpu';
+import { getClusterGpuInfo, type ClusterGpuInfo } from '../services/cluster-gpu';
 import { ClusterService } from '../services/cluster-service';
-import { listGroups, listGuardrailPolicies } from '../utils/operator-api';
-import {
-  deployTokenFactorySetup, getTokenFactorySetup, type TokenFactoryRuleInput,
-} from '../services/token-factory-setup';
+import { listGroups, listGuardrailPolicies, getAITenant, issueApiKey } from '../utils/operator-api';
+import { saveTenant, getTenant, type TenantRuleInput } from '../services/tenant';
 import type { TokenQuotaWindow } from '../types/token-factory-types';
 
-const WIZARD_STEPS = ['Clusters & nodes', 'Rules', 'Models', 'Guardrails', 'Review'];
+const WIZARD_STEPS = ['Tenant', 'Placement', 'Access & quota', 'Models', 'Guardrails', 'Review', 'Endpoint'];
+// The endpoint step comes after the save on purpose: a key can only be issued
+// once the tenant's ModelAccessRules exist, or the operator refuses to mint one
+// (a key with no model access is useless and, to the gateway, unrestricted).
+const REVIEW_STEP = 5;
+const ENDPOINT_STEP = 6;
 
 interface RuleRow {
   groupName: string;
   newGroupName: string;
   membersText: string;
-  /** Subset of the setup's selected models this group may call. */
+  /** Subset of the tenant's selected models this group may call. */
   modelIds: string[];
   quotaLimitTokens?: number;
   quotaWindow: TokenQuotaWindow;
@@ -313,7 +405,7 @@ function newRuleRow(): RuleRow {
 }
 
 export default defineComponent({
-  name: 'SuseAITokenFactoryWizard',
+  name: 'SuseAITenantWizard',
 
   setup() {
     const vm = getCurrentInstance();
@@ -321,13 +413,22 @@ export default defineComponent({
     const $store = (vm as any)?.proxy?.$store;
     const route = (vm as any)?.proxy?.$route;
     const currentClusterId = (route?.params?.cluster as string) || 'local';
-    const editingSetupName = (route?.query?.setup as string) || '';
-    const isEdit = !!editingSetupName;
+    const editingTenantName = (route?.query?.tenant as string) || '';
+    const isEdit = !!editingTenantName;
 
     const loadingEdit = ref(isEdit);
     const currentStep = ref(0);
 
-    // Step 0
+    // Step 0 · Tenant
+    const tenantName = ref('');
+    const displayName = ref('');
+    const description = ref('');
+    const costCentre = ref('');
+    const billingRef = ref('');
+    const namespace = ref('');
+    const defaultNamespace = computed(() => `tenant-${ tenantName.value || '<name>' }`);
+
+    // Step 1 · Placement
     const clustersLoading = ref(false);
     const clusterError = ref<string | null>(null);
     const clusters = ref<ClusterRow[]>([]);
@@ -335,14 +436,13 @@ export default defineComponent({
     const nodesPerCluster = ref(2);
     const gpuPerNode = ref(1);
 
-    // Step 1
+    // Step 2 · Access & quota
     const rules = reactive<RuleRow[]>([newRuleRow()]);
     const existingGroups = ref<string[]>([]);
     const addRule = () => rules.push(newRuleRow());
     const removeRule = (i: number) => { if (rules.length > 1) rules.splice(i, 1); };
-    const onGroupSelect = (rule: RuleRow, _e: Event) => { /* select bound via v-model already */ void rule; };
 
-    // Step 2
+    // Step 3 · Models
     const modelsLoading = ref(false);
     const models = ref<ModelCatalogEntry[]>([]);
     const selectedModelIds = ref<string[]>([]);
@@ -359,12 +459,12 @@ export default defineComponent({
       selectedModelIds.value = copy;
     };
 
-    // Keep each rule's access list in sync with the setup's model selection:
+    // Keep each rule's access list in sync with the tenant's model selection:
     // a newly-added model defaults to granted for every existing rule (the
     // common case — most groups get most models); a removed model is dropped
     // from every rule so stale ids never linger in a ModelAccessRule. Wired up
     // only after initial load (see onMounted) so it never overwrites the
-    // per-rule access an edit loaded from the existing ModelAccessRules.
+    // per-rule access an edit loaded from the existing tenant.
     const syncRuleAccessOnModelChange = () => {
       watch(selectedModelIds, (next, prev) => {
         const added = next.filter(id => !prev.includes(id));
@@ -376,44 +476,58 @@ export default defineComponent({
       });
     };
 
-    // Step 3
+    // Step 4 · Guardrails
     const existingGuardrails = ref<string[]>([]);
     const guardrailChoice = ref('none'); // 'none' | 'new' | <existing name>
     const newGuardrailName = ref('');
 
-    // Step 4
-    const setupName = ref('');
-    const namespace = ref('aif-models');
+    // Step 5 · Review
     const deploying = ref(false);
     const deployMsg = ref('');
     const deployError = ref<string | null>(null);
     const deployDone = ref(false);
 
-    const stepErrors = reactive<{ models: string[] }>({ models: [] });
+    // Step 6 · Endpoint
+    const endpointUrl = ref('');
+    const existingKeys = ref<string[]>([]);
+    const refreshingStatus = ref(false);
+    const keyGroup = ref('');
+    const keyName = ref('');
+    const issuingKey = ref(false);
+    const issuedKey = ref('');
+    const keyError = ref<string | null>(null);
+
+    const tenantGroups = computed<string[]>(() =>
+      rules.map(r => r.groupName || r.newGroupName.trim()).filter(Boolean));
+    const canIssueKey = computed<boolean>(() => !!keyGroup.value && !!keyName.value.trim());
+
+    const stepErrors = reactive<{ tenant: string[]; models: string[] }>({ tenant: [], models: [] });
 
     const canAdvance = computed<boolean>(() => {
-      if (currentStep.value === 0) return targetClusters.value.length > 0 && nodesPerCluster.value >= 1 && gpuPerNode.value >= 1;
-      if (currentStep.value === 1) {
-        return rules.every(r => (r.groupName || r.newGroupName.trim()));
+      if (currentStep.value === 0) {
+        stepErrors.tenant = [];
+        if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(tenantName.value)) {
+          stepErrors.tenant.push('Tenant name must be lowercase letters, digits and dashes.');
+        }
+        return stepErrors.tenant.length === 0;
       }
-      if (currentStep.value === 2) {
+      if (currentStep.value === 1) return targetClusters.value.length > 0 && nodesPerCluster.value >= 1 && gpuPerNode.value >= 1;
+      if (currentStep.value === 2) return rules.every(r => (r.groupName || r.newGroupName.trim()));
+      if (currentStep.value === 3) {
         stepErrors.models = selectedModelIds.value.length ? [] : ['Select at least one model.'];
         if (!engineVersion.value.trim()) stepErrors.models.push('An upstream vLLM version is required (e.g. v0.7.1).');
         return stepErrors.models.length === 0;
       }
-      if (currentStep.value === 3) {
-        return guardrailChoice.value !== 'new' || !!newGuardrailName.value.trim();
-      }
+      if (currentStep.value === 4) return guardrailChoice.value !== 'new' || !!newGuardrailName.value.trim();
       return true;
     });
 
     const reviewErrors = computed<string[]>(() => {
       const errs: string[] = [];
-      if (!setupName.value.trim()) errs.push('Setup name is required.');
-      if (!namespace.value.trim()) errs.push('Namespace is required.');
+      if (!tenantName.value.trim()) errs.push('Tenant name is required.');
       for (const r of rules) {
         if (!r.modelIds.length) {
-          errs.push(`Group "${ r.groupName || r.newGroupName || 'unnamed' }" has no models checked in the access matrix (step 3).`);
+          errs.push(`Group "${ r.groupName || r.newGroupName || 'unnamed' }" has no models checked in the access matrix (step 4).`);
         }
       }
       return errs;
@@ -425,7 +539,7 @@ export default defineComponent({
     const back = () => { currentStep.value = Math.max(currentStep.value - 1, 0); };
 
     const goBack = () => {
-      $router?.push({ name: 'c-cluster-suseai-token-factory', params: { cluster: currentClusterId } }).catch(() => {});
+      $router?.push({ name: 'c-cluster-suseai-tenants', params: { cluster: currentClusterId } }).catch(() => {});
     };
 
     const loadClusters = async () => {
@@ -450,13 +564,33 @@ export default defineComponent({
       }
     };
 
+    // The endpoint URL and issued-key list live in the tenant's status, so they
+    // only appear once the controller has reconciled what was just saved.
+    const refreshStatus = async () => {
+      refreshingStatus.value = true;
+      try {
+        const t = await getAITenant(tenantName.value);
+        endpointUrl.value = t.status?.endpointUrl || '';
+        existingKeys.value = t.status?.apiKeyNames || [];
+      } catch (err) {
+        console.error('Failed to read tenant status:', err);
+      } finally {
+        refreshingStatus.value = false;
+      }
+    };
+
     const doDeploy = async () => {
-      if (!canDeploy.value || deploying.value || deployDone.value) return;
+      if (deployDone.value) {
+        currentStep.value = ENDPOINT_STEP;
+        refreshStatus();
+        return;
+      }
+      if (!canDeploy.value || deploying.value) return;
       deploying.value = true;
       deployError.value = null;
       deployMsg.value = 'Saving…';
       try {
-        const rulesInput: TokenFactoryRuleInput[] = rules.map(r => {
+        const rulesInput: TenantRuleInput[] = rules.map(r => {
           const isNewGroup = !existingGroups.value.includes(r.groupName);
           const groupName = isNewGroup ? r.newGroupName.trim() : r.groupName;
           return {
@@ -471,11 +605,15 @@ export default defineComponent({
         const guardrail = guardrailChoice.value === 'none'
           ? undefined
           : guardrailChoice.value === 'new'
-            ? { name: newGuardrailName.value.trim(), isNew: true, enabled: true }
-            : { name: guardrailChoice.value, isNew: false, enabled: true };
+            ? { name: newGuardrailName.value.trim(), isNew: true }
+            : { name: guardrailChoice.value, isNew: false };
 
-        await deployTokenFactorySetup({
-          setupName: setupName.value.trim(),
+        await saveTenant({
+          tenantName: tenantName.value.trim(),
+          displayName: displayName.value.trim(),
+          description: description.value.trim(),
+          costCentre: costCentre.value.trim(),
+          billingRef: billingRef.value.trim(),
           namespace: namespace.value.trim(),
           targetClusters: targetClusters.value,
           nodesPerCluster: nodesPerCluster.value,
@@ -487,15 +625,34 @@ export default defineComponent({
           modelIds: selectedModelIds.value,
           rules: rulesInput,
           guardrail,
-        });
+        }, isEdit);
         deployDone.value = true;
         deployMsg.value = 'Saved';
+        keyGroup.value = tenantGroups.value[0] || '';
       } catch (err: any) {
-        console.error('Token Factory save failed:', err);
+        console.error('Tenant save failed:', err);
         deployError.value = err?.message || 'Save failed';
         deployMsg.value = '';
       } finally {
         deploying.value = false;
+      }
+    };
+
+    const doIssueKey = async () => {
+      if (!canIssueKey.value || issuingKey.value) return;
+      issuingKey.value = true;
+      keyError.value = null;
+      issuedKey.value = '';
+      try {
+        const res = await issueApiKey(keyName.value.trim(), keyGroup.value);
+        issuedKey.value = res.key;
+        keyName.value = '';
+        await refreshStatus();
+      } catch (err: any) {
+        console.error('API key issuance failed:', err);
+        keyError.value = err?.message || 'Failed to issue key';
+      } finally {
+        issuingKey.value = false;
       }
     };
 
@@ -514,9 +671,13 @@ export default defineComponent({
 
       if (isEdit) {
         try {
-          const existing = await getTokenFactorySetup(editingSetupName);
+          const existing = await getTenant(editingTenantName);
           if (existing) {
-            setupName.value = existing.setupName;
+            tenantName.value = existing.tenantName;
+            displayName.value = existing.displayName;
+            description.value = existing.description;
+            costCentre.value = existing.costCentre;
+            billingRef.value = existing.billingRef;
             namespace.value = existing.namespace;
             targetClusters.value = existing.targetClusters;
             nodesPerCluster.value = existing.nodesPerCluster;
@@ -535,14 +696,16 @@ export default defineComponent({
               quotaWindow: r.quotaWindow || 'weekly',
             } as RuleRow)));
             if (existing.guardrail) guardrailChoice.value = existing.guardrail.name;
+            keyGroup.value = existing.rules[0]?.groupName || '';
+            await refreshStatus();
           }
         } catch (err) {
-          console.error('Failed to load Token Factory setup for edit:', err);
+          console.error('Failed to load tenant for edit:', err);
         } finally {
           loadingEdit.value = false;
         }
       } else {
-        setupName.value = `tf-${ Math.random().toString(36).slice(2, 8) }`;
+        tenantName.value = `tenant-${ Math.random().toString(36).slice(2, 8) }`;
       }
       // Only start auto-syncing rule access to model-selection changes after
       // the initial (possibly edit-mode) state has settled — see the
@@ -551,13 +714,16 @@ export default defineComponent({
     });
 
     return {
-      WIZARD_STEPS, currentStep, isEdit, loadingEdit, setupName,
+      WIZARD_STEPS, REVIEW_STEP, currentStep, isEdit, loadingEdit,
+      tenantName, displayName, description, costCentre, billingRef, namespace, defaultNamespace,
       clustersLoading, clusterError, clusters, targetClusters, nodesPerCluster, gpuPerNode,
-      rules, existingGroups, addRule, removeRule, onGroupSelect,
+      rules, existingGroups, addRule, removeRule,
       modelsLoading, models, selectedModelIds, engineVersion, precision, maxModelLen, gpuMemoryUtilization,
       modelTitle, moveModelPriority,
       existingGuardrails, guardrailChoice, newGuardrailName,
-      namespace, deploying, deployMsg, deployError, deployDone,
+      deploying, deployMsg, deployError, deployDone,
+      endpointUrl, existingKeys, refreshingStatus, refreshStatus,
+      keyGroup, keyName, tenantGroups, canIssueKey, issuingKey, issuedKey, keyError, doIssueKey,
       stepErrors, reviewErrors, canAdvance, canDeploy, next, back, doDeploy, goBack,
     };
   }
@@ -640,6 +806,22 @@ export default defineComponent({
   .text-center { text-align: center; }
 }
 
+.endpoint-url { font-family: monospace; font-size: 12px; word-break: break-all; }
+
+.key-issue {
+  margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border);
+  .field-hint { margin: 2px 0 12px; font-size: 11px; color: var(--muted); }
+  .btn { margin-top: 14px; }
+}
+.issued-key {
+  flex-direction: column; align-items: flex-start;
+  code { display: block; margin-top: 6px; font-size: 12px; word-break: break-all; }
+}
+.existing-keys {
+  margin-top: 20px;
+  .key-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+}
+
 .banner {
   display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 13px;
   .icon { font-size: 15px; }
@@ -670,6 +852,7 @@ export default defineComponent({
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
 .field { display: flex; flex-direction: column; gap: 4px; &.span2 { grid-column: 1 / -1; } }
 .field-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+.field-hint { font-size: 11px; color: var(--muted); }
 
 .form-control {
   height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px;
@@ -682,7 +865,6 @@ select.form-control { appearance: none; background-image: url("data:image/svg+xm
 .spec { display: flex; flex-direction: column; gap: 2px; }
 .spec-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .review-grid { margin: 16px 0; }
-.deploy-target { margin-bottom: 8px; }
 
 .err-list { margin: 0; padding-left: 18px; }
 .footer-left { display: flex; align-items: center; gap: 8px; }

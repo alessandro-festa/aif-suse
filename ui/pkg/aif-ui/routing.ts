@@ -108,20 +108,21 @@ export default [
     meta:      { product: PRODUCT, category: 'blueprint-install' }
   },
 
-  // Token Factory — landing dashboard listing existing setups, and the
-  // combined Clusters/Nodes → Rules → Models → Guardrails → Review wizard
-  // to create/edit one (id passed via ?setup= for edit mode).
+  // Tenants — landing dashboard listing existing tenants, and the
+  // Tenant → Placement → Access/quota → Models → Guardrails → Review →
+  // Endpoint wizard to create/edit one (name passed via ?tenant= for edit
+  // mode). This is the Token Factory feature; it is no longer its own menu.
   {
-    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.TOKEN_FACTORY }`,
-    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TOKEN_FACTORY }`,
-    component: () => import('./pages/TokenFactory.vue'),
-    meta:      { product: PRODUCT, category: 'token-factory' }
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.TENANTS }`,
+    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TENANTS }`,
+    component: () => import('./pages/Tenants.vue'),
+    meta:      { product: PRODUCT, category: 'tenants' }
   },
   {
-    name:      `c-cluster-${ PRODUCT }-token-factory-wizard`,
-    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TOKEN_FACTORY }/wizard`,
-    component: () => import('./pages/TokenFactoryWizard.vue'),
-    meta:      { product: PRODUCT, category: 'token-factory' }
+    name:      `c-cluster-${ PRODUCT }-tenant-wizard`,
+    path:      `/c/:cluster/${ PRODUCT }/${ PAGE_TYPES.TENANTS }/wizard`,
+    component: () => import('./pages/TenantWizard.vue'),
+    meta:      { product: PRODUCT, category: 'tenants' }
   },
 
   // AI Workloads page - all deployed workloads across Apps and Blueprints

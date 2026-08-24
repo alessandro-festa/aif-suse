@@ -118,7 +118,7 @@ export const PAGE_TYPES = {
   OVERVIEW:      'overview',
   APPS:          'apps',
   MODELS:        'models',
-  TOKEN_FACTORY: 'token-factory',
+  TENANTS:       'tenants',
   INSTALL:       'install',
   MANAGE:        'manage',
   REPOSITORIES:  'repositories',
@@ -175,10 +175,10 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
-    name:  PAGE_TYPES.TOKEN_FACTORY,
-    label: 'Token Factory',
+    name:  PAGE_TYPES.TENANTS,
+    label: 'Tenants',
     route: {
-      name:   `c-cluster-${PRODUCT}-${PAGE_TYPES.TOKEN_FACTORY}`,
+      name:   `c-cluster-${PRODUCT}-${PAGE_TYPES.TENANTS}`,
       params: { product: PRODUCT, cluster: BLANK_CLUSTER },
       meta:   { product: PRODUCT }
     }
@@ -218,14 +218,14 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.APPS]:          40,
   [PAGE_TYPES.MODELS]:        35,
   [PAGE_TYPES.BLUEPRINTS]:    30,
-  [PAGE_TYPES.TOKEN_FACTORY]: 25,
+  [PAGE_TYPES.TENANTS]:       25,
   [PAGE_TYPES.WORKLOADS]:     20,
   [PAGE_TYPES.SETTINGS]:      10,
   [PAGE_TYPES.ABOUT]:         5,
 };
 
 // === Basic Types Configuration ===
-export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.MODELS, PAGE_TYPES.BLUEPRINTS, PAGE_TYPES.TOKEN_FACTORY, PAGE_TYPES.WORKLOADS, PAGE_TYPES.SETTINGS, PAGE_TYPES.ABOUT];
+export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.MODELS, PAGE_TYPES.BLUEPRINTS, PAGE_TYPES.TENANTS, PAGE_TYPES.WORKLOADS, PAGE_TYPES.SETTINGS, PAGE_TYPES.ABOUT];
 
 // === Product Metadata ===
 export const PRODUCT_METADATA = {

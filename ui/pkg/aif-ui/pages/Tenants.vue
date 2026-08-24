@@ -4,14 +4,14 @@
       <header class="fixed-header">
         <div class="header-row">
           <div>
-            <h1>Token Factory</h1>
+            <h1>Tenants</h1>
             <p class="page-subtitle">
-              Expose models across multiple clusters and nodes as governed, group-scoped
-              endpoints — built on AIBrix.
+              Each tenant is a customer — an application or group of applications — with its own
+              models, access rules, quota and a single OpenAI-compatible endpoint.
             </p>
           </div>
           <button class="btn role-primary" type="button" @click="createNew">
-            <i class="icon icon-plus" aria-hidden="true" /> Create Token Factory
+            <i class="icon icon-plus" aria-hidden="true" /> Create Tenant
           </button>
         </div>
       </header>
@@ -22,39 +22,54 @@
         <i class="icon icon-spinner icon-spin" aria-hidden="true" /> Loading…
       </div>
 
-      <div v-else-if="!setups.length" class="empty-state-content">
+      <div v-else-if="!tenants.length" class="empty-state-content">
         <i class="icon icon-folder-open icon-4x text-muted" aria-hidden="true" />
-        <h3>No Token Factory setups yet</h3>
-        <p class="text-muted">Create one to expose models multi-node, across clusters, with group access rules.</p>
-        <button class="btn role-primary" type="button" @click="createNew">Create Token Factory</button>
+        <h3>No tenants yet</h3>
+        <p class="text-muted">Create one to expose models multi-node, across clusters, behind a single governed endpoint.</p>
+        <button class="btn role-primary" type="button" @click="createNew">Create Tenant</button>
       </div>
 
       <table v-else class="table">
         <thead>
           <tr>
             <th>Name</th>
+            <th>Endpoint</th>
             <th>Models</th>
             <th>Clusters</th>
             <th>Groups</th>
-            <th>Guardrail</th>
+            <th>Quota used</th>
             <th>Status</th>
             <th class="text-right">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="s in setups" :key="s.name">
-            <td class="col-name">{{ s.name }}</td>
-            <td>{{ s.modelIds.length }} model(s)</td>
-            <td>{{ s.targetClusters.join(', ') || '—' }}</td>
-            <td>{{ s.groupNames.join(', ') || '—' }}</td>
-            <td>{{ s.guardrailName || '—' }}</td>
+          <tr v-for="t in tenants" :key="t.name">
+            <td class="col-name">
+              {{ t.displayName }}
+              <div v-if="t.displayName !== t.name" class="col-sub">{{ t.name }}</div>
+            </td>
+            <td class="col-endpoint">{{ t.endpointUrl || '—' }}</td>
+            <td>{{ t.modelIds.length }} model(s)</td>
+            <td>{{ t.targetClusters.join(', ') || '—' }}</td>
+            <td>{{ t.groupNames.join(', ') || '—' }}</td>
             <td>
-              <span :class="['badge', phaseBadgeClass(s.phase)]">
-                <i :class="['icon', phaseBadgeIcon(s.phase)]" aria-hidden="true" /> {{ s.phase }}
+              <ConsumptionGauge
+                v-if="t.usagePercent !== undefined"
+                :capacity="100"
+                :used="t.usagePercent"
+                :color-stops="QUOTA_COLOR_STOPS"
+                units="%"
+              />
+              <span v-else class="text-muted">—</span>
+            </td>
+            <td>
+              <span :class="['badge', phaseBadgeClass(t.phase)]">
+                <i :class="['icon', phaseBadgeIcon(t.phase)]" aria-hidden="true" /> {{ t.phase }}
               </span>
             </td>
             <td class="text-right">
-              <button class="btn btn-sm role-secondary" type="button" @click="edit(s.name)">Edit</button>
+              <button class="btn btn-sm role-secondary" type="button" @click="edit(t.name)">Edit</button>
+              <button class="btn btn-sm role-secondary" type="button" @click="remove(t.name)">Delete</button>
             </td>
           </tr>
         </tbody>
@@ -65,10 +80,20 @@
 
 <script lang="ts">
 import { defineComponent, getCurrentInstance, onMounted, ref } from 'vue';
-import { listTokenFactorySetups, type TokenFactorySetupSummary } from '../services/token-factory-setup';
+import ConsumptionGauge from '@shell/components/ConsumptionGauge';
+import { listTenants, type TenantSummary } from '../services/tenant';
+import { deleteAITenant } from '../utils/operator-api';
+
+// The stops are the quota controller's own escalation thresholds (see
+// tokenquotapolicy/window.go phaseFor): 95% elevated, 98% critical, 100%
+// blocked. 100 is deliberately not a stop — PercentageBar sorts the keys as
+// strings, so "100" would sort before "95" and mis-colour every bar.
+const QUOTA_COLOR_STOPS = { 0: '--success', 95: '--warning', 98: '--error' };
 
 export default defineComponent({
-  name: 'SuseAITokenFactory',
+  name: 'SuseAITenants',
+
+  components: { ConsumptionGauge },
 
   setup() {
     const vm = getCurrentInstance();
@@ -78,30 +103,43 @@ export default defineComponent({
 
     const loading = ref(true);
     const error = ref<string | null>(null);
-    const setups = ref<TokenFactorySetupSummary[]>([]);
+    const tenants = ref<TenantSummary[]>([]);
 
     const load = async () => {
       loading.value = true;
       error.value = null;
       try {
-        setups.value = await listTokenFactorySetups();
+        tenants.value = await listTenants();
       } catch (err: any) {
-        console.error('Failed to load Token Factory setups:', err);
-        error.value = err?.message || 'Failed to load Token Factory setups';
+        console.error('Failed to load tenants:', err);
+        error.value = err?.message || 'Failed to load tenants';
       } finally {
         loading.value = false;
       }
     };
 
     const createNew = () => {
-      $router?.push({ name: 'c-cluster-suseai-token-factory-wizard', params: { cluster: currentClusterId } }).catch(() => {});
+      $router?.push({ name: 'c-cluster-suseai-tenant-wizard', params: { cluster: currentClusterId } }).catch(() => {});
     };
     const edit = (name: string) => {
       $router?.push({
-        name:   'c-cluster-suseai-token-factory-wizard',
+        name:   'c-cluster-suseai-tenant-wizard',
         params: { cluster: currentClusterId },
-        query:  { setup: name },
+        query:  { tenant: name },
       }).catch(() => {});
+    };
+
+    // Deleting the tenant garbage-collects its deployments and access rules;
+    // its groups and quota policies are shared and deliberately survive.
+    const remove = async (name: string) => {
+      if (!window.confirm(`Delete tenant "${ name }"? Its models and access rules are deleted with it.`)) return;
+      try {
+        await deleteAITenant(name);
+        await load();
+      } catch (err: any) {
+        console.error('Failed to delete tenant:', err);
+        error.value = err?.message || 'Failed to delete tenant';
+      }
     };
 
     const phaseBadgeClass = (phase: string): string => {
@@ -123,7 +161,7 @@ export default defineComponent({
 
     onMounted(load);
 
-    return { loading, error, setups, createNew, edit, phaseBadgeClass, phaseBadgeIcon };
+    return { QUOTA_COLOR_STOPS, loading, error, tenants, createNew, edit, remove, phaseBadgeClass, phaseBadgeIcon };
   }
 });
 </script>
@@ -163,8 +201,11 @@ export default defineComponent({
     padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 13px;
     &.text-right { text-align: right; }
     &.col-name { font-weight: 600; color: var(--body-text); }
+    &.col-endpoint { font-family: monospace; font-size: 12px; word-break: break-all; }
+    .col-sub { font-weight: 400; font-size: 11px; color: var(--muted); }
   }
   tr:last-child td { border-bottom: none; }
+  .text-right .btn + .btn { margin-left: 6px; }
 }
 
 .badge {
