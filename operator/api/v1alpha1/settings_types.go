@@ -154,8 +154,33 @@ type ClusterGatewayEndpoint struct {
 	Endpoint string `json:"endpoint"`
 }
 
+// RouterSettings configures the Token Factory meta-gateway workload — the
+// LiteLLM Router the operator deploys into its own namespace.
+//
+// The router keeps virtual keys, budgets and spend in Postgres, which AI
+// Factory does not ship: point DatabaseURLSecretRef at one you operate. The
+// router is only deployed once both secret references are set; without a
+// master key its admin API would be unauthenticated, and without a database
+// it could not issue keys at all.
+type RouterSettings struct {
+	// Image overrides the LiteLLM proxy image.
+	// +optional
+	Image string `json:"image,omitempty"`
+	// DatabaseURLSecretRef references the Secret key holding the Postgres
+	// connection string (the router's DATABASE_URL).
+	// +optional
+	DatabaseURLSecretRef *SecretKeyRef `json:"databaseUrlSecretRef,omitempty"`
+	// MasterKeySecretRef references the Secret key holding the router's
+	// admin master key, which the operator also uses to call its admin API.
+	// +optional
+	MasterKeySecretRef *SecretKeyRef `json:"masterKeySecretRef,omitempty"`
+}
+
 // TokenFactorySettings configures the Token Factory meta-gateway.
 type TokenFactorySettings struct {
+	// Router configures the meta-gateway workload.
+	// +optional
+	Router RouterSettings `json:"router,omitempty"`
 	// ClusterGateways pins the AIBrix gateway address per target cluster.
 	// The operator can only read the Gateway object on the local cluster —
 	// it reaches downstream clusters through Fleet Bundles, which are

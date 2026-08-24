@@ -106,20 +106,17 @@ func mustBuild(t *testing.T, tds []aiplatformv1alpha1.TokenFactoryDeployment) st
 	return out
 }
 
-// TestRouterConfigReconciler_WritesConfigMap covers the reconcile loop end to
+// TestRouterReconciler_WritesConfigMap covers the reconcile loop end to
 // end: every deployment in the cluster is folded into the one ConfigMap the
 // meta-gateway mounts.
-func TestRouterConfigReconciler_WritesConfigMap(t *testing.T) {
-	scheme := newTestScheme(t)
-	if err := corev1.AddToScheme(scheme); err != nil {
-		t.Fatalf("add corev1: %v", err)
-	}
+func TestRouterReconciler_WritesConfigMap(t *testing.T) {
+	scheme := routerTestScheme(t)
 	a := tdWith("qwen", "Qwen/Qwen3-8B",
 		aiplatformv1alpha1.TokenFactoryClusterStatus{ClusterID: "local", AIBrixGatewayEndpoint: "http://10.0.0.7"})
 	b := tdWith("llama", "meta-llama/Llama-3.1-8B",
 		aiplatformv1alpha1.TokenFactoryClusterStatus{ClusterID: "local", AIBrixGatewayEndpoint: "http://10.0.0.7"})
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&a, &b).Build()
-	r := &RouterConfigReconciler{Client: c, Scheme: scheme, OperatorNamespace: testOperatorNS}
+	r := &RouterReconciler{Client: c, Scheme: scheme, OperatorNamespace: testOperatorNS}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{}); err != nil {
 		t.Fatalf("Reconcile: %v", err)

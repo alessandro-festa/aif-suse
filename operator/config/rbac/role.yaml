@@ -9,6 +9,7 @@ rules:
   resources:
   - configmaps
   - secrets
+  - services
   verbs:
   - create
   - delete
@@ -37,7 +38,6 @@ rules:
   - ""
   resources:
   - pods
-  - services
   verbs:
   - delete
   - get
@@ -116,9 +116,12 @@ rules:
   resources:
   - deployments
   verbs:
+  - create
   - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - catalog.cattle.io

@@ -22,11 +22,15 @@ import (
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	log "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
 	aiplatformv1alpha1 "github.com/SUSE/aif-operator/api/v1alpha1"
@@ -114,21 +118,24 @@ func buildRouterConfig(tds []aiplatformv1alpha1.TokenFactoryDeployment) (string,
 	return string(out), nil
 }
 
-// RouterConfigReconciler keeps the meta-gateway's model list in step with the
-// TokenFactoryDeployments. It is a second reconciler over the same resource as
-// TokenFactoryDeploymentReconciler rather than part of it, because the config
-// is a single cluster-wide document: any one deployment changing means
+// RouterReconciler owns the Token Factory meta-gateway: it renders the model
+// list from every TokenFactoryDeployment and applies the LiteLLM workload that
+// serves it. It is a second reconciler over the same resource as
+// TokenFactoryDeploymentReconciler rather than part of it, because the router
+// is a single cluster-wide object: any one deployment changing means
 // re-rendering all of them.
-type RouterConfigReconciler struct {
+type RouterReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
-	// OperatorNamespace is where the router ConfigMap is written.
+	// OperatorNamespace is where the router and its ConfigMap live.
 	OperatorNamespace string
 }
 
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 
-func (r *RouterConfigReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
+func (r *RouterReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
 	l := log.FromContext(ctx)
 
 	var list aiplatformv1alpha1.TokenFactoryDeploymentList
@@ -152,13 +159,49 @@ func (r *RouterConfigReconciler) Reconcile(ctx context.Context, _ ctrl.Request) 
 		return ctrl.Result{}, fmt.Errorf("apply router config: %w", err)
 	}
 
-	l.Info("rendered Token Factory router config", "deployments", len(list.Items))
+	rs, err := r.routerSettings(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reconcileRouterWorkload(ctx, rs, cfg); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	l.Info("reconciled Token Factory router", "deployments", len(list.Items), "deployed", routerConfigured(rs))
 	return ctrl.Result{}, nil
 }
 
-func (r *RouterConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
+// routerSettings reads the router section of the singleton Settings CR.
+// Missing Settings is not an error — the router simply is not configured yet.
+func (r *RouterReconciler) routerSettings(ctx context.Context) (*aiplatformv1alpha1.RouterSettings, error) {
+	var s aiplatformv1alpha1.Settings
+	if err := r.Get(ctx, types.NamespacedName{
+		Namespace: r.OperatorNamespace,
+		Name:      operatorSettingsName,
+	}, &s); err != nil {
+		if isNotFound(err) {
+			return &aiplatformv1alpha1.RouterSettings{}, nil
+		}
+		return nil, err
+	}
+	return &s.Spec.TokenFactory.Router, nil
+}
+
+func isNotFound(err error) bool { return apierrors.IsNotFound(err) }
+
+func (r *RouterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// Settings is watched too: configuring the database and master key is
+	// what brings the router into existence, and no TokenFactoryDeployment
+	// event need accompany it.
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&aiplatformv1alpha1.TokenFactoryDeployment{}).
-		Named("tokenfactoryrouterconfig").
+		Watches(&aiplatformv1alpha1.Settings{}, handler.EnqueueRequestsFromMapFunc(
+			func(_ context.Context, obj client.Object) []reconcile.Request {
+				if obj.GetName() != operatorSettingsName {
+					return nil
+				}
+				return []reconcile.Request{{}}
+			})).
+		Named("tokenfactoryrouter").
 		Complete(r)
 }

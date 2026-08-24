@@ -251,12 +251,12 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "TokenFactoryDeployment")
 		os.Exit(1)
 	}
-	if err := (&tokenfactorydeploymentctrl.RouterConfigReconciler{
+	if err := (&tokenfactorydeploymentctrl.RouterReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		OperatorNamespace: operatorNamespace,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "TokenFactoryRouterConfig")
+		setupLog.Error(err, "unable to create controller", "controller", "TokenFactoryRouter")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
