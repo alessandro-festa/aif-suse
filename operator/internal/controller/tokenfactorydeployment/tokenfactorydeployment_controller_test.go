@@ -40,6 +40,7 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 	}
 	s.AddKnownTypeWithName(bundleGVK, &unstructured.Unstructured{})
 	s.AddKnownTypeWithName(bundleListGVK, &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(gatewayGVK, &unstructured.Unstructured{})
 	return s
 }
 

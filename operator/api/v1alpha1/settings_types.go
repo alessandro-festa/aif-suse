@@ -143,6 +143,28 @@ type AppCatalogSettings struct {
 	RemoteURL string `json:"remoteUrl,omitempty"`
 }
 
+// ClusterGatewayEndpoint pins one cluster's AIBrix gateway address.
+type ClusterGatewayEndpoint struct {
+	// ClusterID is the Rancher cluster ID, or "local" for the management cluster.
+	// +kubebuilder:validation:MinLength=1
+	ClusterID string `json:"clusterId"`
+	// Endpoint is the gateway base URL reachable from the meta-gateway,
+	// e.g. "http://aibrix.eu-1.example.com".
+	// +kubebuilder:validation:MinLength=1
+	Endpoint string `json:"endpoint"`
+}
+
+// TokenFactorySettings configures the Token Factory meta-gateway.
+type TokenFactorySettings struct {
+	// ClusterGateways pins the AIBrix gateway address per target cluster.
+	// The operator can only read the Gateway object on the local cluster —
+	// it reaches downstream clusters through Fleet Bundles, which are
+	// write-only — so downstream gateway addresses must be supplied here.
+	// An entry for "local" overrides the discovered local address.
+	// +optional
+	ClusterGateways []ClusterGatewayEndpoint `json:"clusterGateways,omitempty"`
+}
+
 // SettingsSpec defines the desired state of Settings.
 type SettingsSpec struct {
 	// Fleet configures Fleet GitOps integration.
@@ -169,6 +191,9 @@ type SettingsSpec struct {
 	// AppCatalog configures the static application catalog.
 	// +optional
 	AppCatalog AppCatalogSettings `json:"appCatalog,omitempty"`
+	// TokenFactory configures the Token Factory meta-gateway.
+	// +optional
+	TokenFactory TokenFactorySettings `json:"tokenFactory,omitempty"`
 }
 
 // SettingsStatus defines the observed state of Settings.

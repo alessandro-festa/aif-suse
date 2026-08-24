@@ -54,6 +54,8 @@ var (
 type TokenFactoryDeploymentReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// OperatorNamespace is where the singleton Settings CR lives.
+	OperatorNamespace string
 }
 
 // +kubebuilder:rbac:groups=ai-factory.suse.com,resources=tokenfactorydeployments,verbs=get;list;watch;create;update;patch;delete
@@ -61,6 +63,8 @@ type TokenFactoryDeploymentReconciler struct {
 // +kubebuilder:rbac:groups=ai-factory.suse.com,resources=tokenfactorydeployments/finalizers,verbs=update
 // +kubebuilder:rbac:groups=fleet.cattle.io,resources=bundles,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=fleet.cattle.io,resources=bundledeployments,verbs=get;list;watch
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=settings,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=gateways,verbs=get;list;watch
 
 func (r *TokenFactoryDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	l := log.FromContext(ctx)
@@ -213,6 +217,11 @@ func (r *TokenFactoryDeploymentReconciler) mirrorFleetStatus(ctx context.Context
 		return err
 	}
 
+	pins, err := r.gatewayOverrides(ctx)
+	if err != nil {
+		return err
+	}
+
 	statuses := make([]aiplatformv1alpha1.TokenFactoryClusterStatus, 0, len(bdList.Items))
 	for _, bd := range bdList.Items {
 		clusterID, _, _ := unstructured.NestedString(bd.Object, "metadata", "labels", "fleet.cattle.io/cluster")
@@ -222,13 +231,19 @@ func (r *TokenFactoryDeploymentReconciler) mirrorFleetStatus(ctx context.Context
 		state, _, _ := unstructured.NestedString(bd.Object, "status", "display", "state")
 		message, _, _ := unstructured.NestedString(bd.Object, "status", "display", "message")
 		phase := fleetStateToClusterPhase(state)
+		// The endpoint only means anything once the model is actually
+		// serving there, so resolve it for Running clusters only — and
+		// surface why it could not be resolved in place of Fleet's
+		// (now empty) message.
+		var endpoint string
 		if phase == aiplatformv1alpha1.TokenFactoryClusterPhaseRunning {
-			message = ""
+			endpoint, message = r.resolveGatewayEndpoint(ctx, clusterID, pins)
 		}
 		statuses = append(statuses, aiplatformv1alpha1.TokenFactoryClusterStatus{
-			ClusterID: clusterID,
-			Phase:     phase,
-			Message:   message,
+			ClusterID:             clusterID,
+			Phase:                 phase,
+			AIBrixGatewayEndpoint: endpoint,
+			Message:               message,
 		})
 	}
 	td.Status.ClusterStatuses = statuses

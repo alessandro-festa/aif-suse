@@ -258,6 +258,37 @@ spec:
                     - name
                     type: object
                 type: object
+              tokenFactory:
+                description: TokenFactory configures the Token Factory meta-gateway.
+                properties:
+                  clusterGateways:
+                    description: |-
+                      ClusterGateways pins the AIBrix gateway address per target cluster.
+                      The operator can only read the Gateway object on the local cluster —
+                      it reaches downstream clusters through Fleet Bundles, which are
+                      write-only — so downstream gateway addresses must be supplied here.
+                      An entry for "local" overrides the discovered local address.
+                    items:
+                      description: ClusterGatewayEndpoint pins one cluster's AIBrix
+                        gateway address.
+                      properties:
+                        clusterId:
+                          description: ClusterID is the Rancher cluster ID, or "local"
+                            for the management cluster.
+                          minLength: 1
+                          type: string
+                        endpoint:
+                          description: |-
+                            Endpoint is the gateway base URL reachable from the meta-gateway,
+                            e.g. "http://aibrix.eu-1.example.com".
+                          minLength: 1
+                          type: string
+                      required:
+                      - clusterId
+                      - endpoint
+                      type: object
+                    type: array
+                type: object
             type: object
           status:
             description: SettingsStatus defines the observed state of Settings.
