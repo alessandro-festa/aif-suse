@@ -201,6 +201,96 @@ rules:
     verbs:
       - update
   - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - tokenfactorydeployments
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - tokenfactorydeployments/status
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - tokenfactorydeployments/finalizers
+    verbs:
+      - update
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - groups
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - modelaccessrules
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - modelaccessrules/status
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - tokenquotapolicies
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - tokenquotapolicies/status
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - ai-factory.suse.com
+    resources:
+      - guardrailpolicies
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
       - fleet.cattle.io
     resources:
       - bundledeployments

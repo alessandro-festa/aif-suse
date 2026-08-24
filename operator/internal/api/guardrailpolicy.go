@@ -30,6 +30,8 @@ import (
 
 const guardrailPolicyFieldOwner = "aif-operator-api"
 
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=guardrailpolicies,verbs=get;list;watch;create;update;patch;delete
+
 // GuardrailPolicyHandler serves GuardrailPolicy CRUD endpoints (Token
 // Factory masterplan §6/D4). Cluster-scoped, like Group. Placeholder only —
 // no enforcement engine exists; this is pure config CRUD.

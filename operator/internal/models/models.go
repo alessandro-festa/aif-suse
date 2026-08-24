@@ -36,32 +36,32 @@ var bundledJSON []byte
 // Entry is a single Models catalog entry. Its JSON tags mirror the UI's
 // ModelCatalogEntry (ui/pkg/aif-ui/types/model-catalog.ts) exactly.
 type Entry struct {
-	ID                 string   `json:"id"`
-	Title              string   `json:"title"`
-	Provider           string   `json:"provider"`
-	Description        string   `json:"description,omitempty"`
-	Architecture       string   `json:"architecture"`
-	ParameterCount     string   `json:"parameterCount"`
-	ActiveParameters   string   `json:"activeParameters,omitempty"`
-	ContextLength      int      `json:"contextLength"`
-	Precisions         []string `json:"precisions"`
-	GpuVendor          string   `json:"gpuVendor"`
-	GpuFamilies        []string `json:"gpuFamilies"`
+	ID               string   `json:"id"`
+	Title            string   `json:"title"`
+	Provider         string   `json:"provider"`
+	Description      string   `json:"description,omitempty"`
+	Architecture     string   `json:"architecture"`
+	ParameterCount   string   `json:"parameterCount"`
+	ActiveParameters string   `json:"activeParameters,omitempty"`
+	ContextLength    int      `json:"contextLength"`
+	Precisions       []string `json:"precisions"`
+	GpuVendor        string   `json:"gpuVendor"`
+	GpuFamilies      []string `json:"gpuFamilies"`
 	// VerifiedFamilies is the subset of GpuFamilies actually vLLM-community-verified
 	// (from meta.hardware == "verified"); may be empty (e.g. Trinity-Large-Thinking).
-	VerifiedFamilies   []string `json:"verifiedFamilies,omitempty"`
-	Tasks              []string `json:"tasks"`
-	MinVllmVersion     string   `json:"minVllmVersion,omitempty"`
-	RecipeURL          string   `json:"recipeUrl,omitempty"`
-	SizeBucket         string   `json:"sizeBucket"`
+	VerifiedFamilies []string `json:"verifiedFamilies,omitempty"`
+	Tasks            []string `json:"tasks"`
+	MinVllmVersion   string   `json:"minVllmVersion,omitempty"`
+	RecipeURL        string   `json:"recipeUrl,omitempty"`
+	SizeBucket       string   `json:"sizeBucket"`
 	// Author-validated recommended hardware profile (from the recipe's
 	// recommended_command.hardware_profile on recipes.vllm.ai).
-	RecHardware        string   `json:"recHardware,omitempty"`
-	RecGpuCount        int      `json:"recGpuCount,omitempty"`
-	RecVramGB          int      `json:"recVramGB,omitempty"`
-	LogoURL            string   `json:"logoUrl,omitempty"`
-	CommunityValidated bool     `json:"communityValidated,omitempty"`
-	Free               bool     `json:"free,omitempty"`
+	RecHardware        string `json:"recHardware,omitempty"`
+	RecGpuCount        int    `json:"recGpuCount,omitempty"`
+	RecVramGB          int    `json:"recVramGB,omitempty"`
+	LogoURL            string `json:"logoUrl,omitempty"`
+	CommunityValidated bool   `json:"communityValidated,omitempty"`
+	Free               bool   `json:"free,omitempty"`
 
 	// ByHardware maps each verified hardware key (e.g. "h200") to the per-hardware
 	// recipe JSON path. Kept in-memory only (not served) to lazily resolve the full

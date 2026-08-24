@@ -30,6 +30,9 @@ import (
 
 const modelAccessRuleFieldOwner = "aif-operator-api"
 
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=modelaccessrules,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=modelaccessrules/status,verbs=get;update;patch
+
 // ModelAccessRuleHandler serves ModelAccessRule CRUD endpoints (Token Factory
 // masterplan §6). Cluster-scoped, like Group.
 type ModelAccessRuleHandler struct {

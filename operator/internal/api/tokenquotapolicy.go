@@ -30,6 +30,9 @@ import (
 
 const tokenQuotaPolicyFieldOwner = "aif-operator-api"
 
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=tokenquotapolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=tokenquotapolicies/status,verbs=get;update;patch
+
 // TokenQuotaPolicyHandler serves TokenQuotaPolicy CRUD endpoints (Token
 // Factory masterplan §6). Cluster-scoped, like Group. Status (usage/phase)
 // is left untouched by this handler — it belongs to the quota reconciler

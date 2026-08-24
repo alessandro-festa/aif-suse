@@ -30,6 +30,8 @@ import (
 
 const groupFieldOwner = "aif-operator-api"
 
+// +kubebuilder:rbac:groups=ai-factory.suse.com,resources=groups,verbs=get;list;watch;create;update;patch;delete
+
 // GroupHandler serves Group CRUD endpoints (Token Factory masterplan §6).
 // Cluster-scoped, like Blueprint — Group is admin/global config, not tied to
 // a target namespace/cluster the way TokenFactoryDeployment is.

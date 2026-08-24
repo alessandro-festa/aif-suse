@@ -58,9 +58,13 @@ rules:
   resources:
   - aiworkloads
   - blueprints
+  - groups
+  - guardrailpolicies
   - installaiextensions
+  - modelaccessrules
   - settings
   - tokenfactorydeployments
+  - tokenquotapolicies
   verbs:
   - create
   - delete
@@ -82,8 +86,10 @@ rules:
   resources:
   - aiworkloads/status
   - installaiextensions/status
+  - modelaccessrules/status
   - settings/status
   - tokenfactorydeployments/status
+  - tokenquotapolicies/status
   verbs:
   - get
   - patch

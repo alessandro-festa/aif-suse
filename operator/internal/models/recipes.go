@@ -38,7 +38,7 @@ import (
 const recipesBase = "https://recipes.vllm.ai"
 
 const (
-	maxIndexBytes = 2 << 20  // 2 MiB
+	maxIndexBytes = 2 << 20   // 2 MiB
 	maxDocBytes   = 512 << 10 // 512 KiB per recipe
 	fetchWorkers  = 20
 )
@@ -76,7 +76,7 @@ type recipeDoc struct {
 	} `json:"recommended_command"`
 	// Per-hardware sub-recipes carry hardware_profile at the top level.
 	HardwareProfile hwProfile `json:"hardware_profile"`
-	Model struct {
+	Model           struct {
 		ModelID          string `json:"model_id"`
 		Architecture     string `json:"architecture"`
 		ParameterCount   string `json:"parameter_count"`
