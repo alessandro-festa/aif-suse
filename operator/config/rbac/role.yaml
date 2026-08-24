@@ -57,6 +57,7 @@ rules:
   - ai-factory.suse.com
   resources:
   - aiworkloads
+  - apikeys
   - blueprints
   - groups
   - guardrailpolicies
@@ -77,6 +78,7 @@ rules:
   - ai-factory.suse.com
   resources:
   - aiworkloads/finalizers
+  - apikeys/finalizers
   - installaiextensions/finalizers
   - tokenfactorydeployments/finalizers
   verbs:
@@ -85,6 +87,7 @@ rules:
   - ai-factory.suse.com
   resources:
   - aiworkloads/status
+  - apikeys/status
   - installaiextensions/status
   - modelaccessrules/status
   - settings/status

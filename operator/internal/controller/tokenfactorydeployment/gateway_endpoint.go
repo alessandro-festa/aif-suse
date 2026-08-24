@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	aiplatformv1alpha1 "github.com/SUSE/aif-operator/api/v1alpha1"
+	"github.com/SUSE/aif-operator/internal/tokenfactory"
 )
 
 // Resolving status.clusterStatuses[].aibrixGatewayEndpoint — the address the
@@ -41,7 +42,7 @@ import (
 const (
 	localClusterID = "local"
 	// The singleton Settings CR in the operator namespace.
-	operatorSettingsName = "settings"
+	operatorSettingsName = tokenfactory.SettingsName
 	// The listener AIBrix v0.7.0 serves inference on; see rayclusterfleet.go
 	// for the Gateway's namespace/name.
 	aibrixHTTPListenerName = "http"

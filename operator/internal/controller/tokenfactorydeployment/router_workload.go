@@ -29,14 +29,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	aiplatformv1alpha1 "github.com/SUSE/aif-operator/api/v1alpha1"
+	"github.com/SUSE/aif-operator/internal/tokenfactory"
 )
 
 const (
-	// RouterName is the Deployment/Service name of the meta-gateway. Its
-	// in-cluster address is http://<RouterName>.<operator namespace>:4000.
-	RouterName = "token-factory-router"
-	// RouterPort is LiteLLM's default proxy port.
-	RouterPort = 4000
+	// RouterName and RouterPort are defined in internal/tokenfactory, which the
+	// REST API also depends on to reach the router.
+	RouterName = tokenfactory.RouterName
+	RouterPort = tokenfactory.RouterPort
 
 	// defaultRouterImage is LiteLLM's stable release tag. Override through
 	// Settings spec.tokenFactory.router.image for an air-gapped mirror.

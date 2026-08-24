@@ -40,6 +40,24 @@ type ApiKeyStatus struct {
 	// LastUsed is when the key last successfully authenticated a request.
 	// +optional
 	LastUsed *metav1.Time `json:"lastUsed,omitempty"`
+	// Blocked is whether the key is currently refused at the gateway, either
+	// because spec.revoked is set or because the group's TokenQuotaPolicy has
+	// reached its limit. Unlike spec.revoked, this is reversible.
+	// +optional
+	Blocked bool `json:"blocked,omitempty"`
+	// Models is the set of model ids the key may call, as pushed to the
+	// gateway. Derived from the ModelAccessRules matching spec.groupRef.
+	// +optional
+	Models []string `json:"models,omitempty"`
+	// Conditions holds Ready, whose reason says why a key is not usable —
+	// most often because it has not been issued yet: creating this CR by hand
+	// does not mint a key, since the plaintext can only be returned once, at
+	// issuance, by the REST API.
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// ObservedGeneration is the spec generation last reconciled.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -47,6 +65,7 @@ type ApiKeyStatus struct {
 // +kubebuilder:resource:scope=Cluster,shortName=tfkey
 // +kubebuilder:printcolumn:name="Group",type=string,JSONPath=`.spec.groupRef`
 // +kubebuilder:printcolumn:name="Revoked",type=boolean,JSONPath=`.spec.revoked`
+// +kubebuilder:printcolumn:name="Blocked",type=boolean,JSONPath=`.status.blocked`
 // +kubebuilder:printcolumn:name="Last Used",type=date,JSONPath=`.status.lastUsed`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

@@ -45,6 +45,7 @@ import (
 	"github.com/SUSE/aif-operator/internal/api"
 	"github.com/SUSE/aif-operator/internal/config"
 	aiworkloadctrl "github.com/SUSE/aif-operator/internal/controller/aiworkload"
+	apikeyctrl "github.com/SUSE/aif-operator/internal/controller/apikey"
 	aiextensionctrl "github.com/SUSE/aif-operator/internal/controller/installaiextension"
 	settingsctrl "github.com/SUSE/aif-operator/internal/controller/settings"
 	tokenfactorydeploymentctrl "github.com/SUSE/aif-operator/internal/controller/tokenfactorydeployment"
@@ -257,6 +258,14 @@ func main() {
 		OperatorNamespace: operatorNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "TokenFactoryRouter")
+		os.Exit(1)
+	}
+	if err := (&apikeyctrl.Reconciler{
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		OperatorNamespace: operatorNamespace,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "ApiKey")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
