@@ -4,6 +4,7 @@ import type {
   TokenFactoryDeployment, TokenFactoryDeploymentSpec, TokenFactoryDeploymentStatus,
   Group, GroupSpec, ModelAccessRule, ModelAccessRuleSpec,
   TokenQuotaPolicy, TokenQuotaPolicySpec, GuardrailPolicy, GuardrailPolicySpec,
+  ApiKey,
 } from '../types/token-factory-types';
 import type { AITenant, AITenantSpec } from '../types/tenant-types';
 
@@ -140,6 +141,23 @@ export function issueApiKey(name: string, groupRef: string): Promise<IssuedApiKe
     method: 'POST', body: JSON.stringify({ metadata: { name }, spec: { groupRef } }),
   });
 }
+export function listApiKeys(): Promise<{ items: ApiKey[] }> {
+  return operatorFetch('/api/v1/api-keys');
+}
+/**
+ * Revoke or restore a key. The CR survives, so the record of what was issued
+ * to whom survives with it; the controller refuses the key at the gateway.
+ * spec.groupRef is fixed at issuance and is deliberately not sent.
+ */
+export function setApiKeyRevoked(name: string, revoked: boolean): Promise<ApiKey> {
+  return operatorFetch(`/api/v1/api-keys/${ encodeURIComponent(name) }`, {
+    method: 'PATCH', body: JSON.stringify({ metadata: { name }, spec: { revoked } }),
+  });
+}
+/** Destroys the key at the gateway and the stored hash with it. Not reversible. */
+export function deleteApiKey(name: string): Promise<void> {
+  return operatorFetch(`/api/v1/api-keys/${ encodeURIComponent(name) }`, { method: 'DELETE' });
+}
 
 // --- Group / ModelAccessRule / TokenQuotaPolicy / GuardrailPolicy --------
 // Cluster-scoped CRUD (no namespace segment) — mirror
@@ -239,6 +257,30 @@ export function getModels(timeoutMs = 25000): Promise<any> {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   return operatorFetch('/api/v1/models', { signal: controller.signal })
+    .finally(() => clearTimeout(timer));
+}
+
+// HuggingFace model search, filtered by what the chosen engine can load
+// (GGUF for llama.cpp, safetensors for vLLM). Headroom over the operator's
+// outbound fetch budget, as above.
+export function searchHuggingFaceModels(q: string, engine: string, timeoutMs = 25000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const query = `q=${ encodeURIComponent(q) }&engine=${ encodeURIComponent(engine) }`;
+
+  return operatorFetch(`/api/v1/hf/models?${ query }`, { signal: controller.signal })
+    .finally(() => clearTimeout(timer));
+}
+
+// The quantisations a GGUF repository publishes, for the llama.cpp quant picker.
+export function getHuggingFaceQuants(repo: string, timeoutMs = 25000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const [owner, name] = repo.split('/');
+
+  return operatorFetch(`/api/v1/hf/models/${ encodeURIComponent(owner) }/${ encodeURIComponent(name) }/quants`, { signal: controller.signal })
     .finally(() => clearTimeout(timer));
 }
 

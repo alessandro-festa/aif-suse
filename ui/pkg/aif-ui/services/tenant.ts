@@ -1,5 +1,5 @@
 import type { AITenant, AITenantPhase, AITenantSpec, AITenantRule } from '../types/tenant-types';
-import type { TokenQuotaWindow } from '../types/token-factory-types';
+import type { TokenFactoryEngine, TokenQuotaWindow } from '../types/token-factory-types';
 import {
   listAITenants, getAITenant, createAITenant, updateAITenant,
   listGuardrailPolicies, createGuardrailPolicy,
@@ -28,6 +28,22 @@ export interface TenantRuleInput {
   quotaWindow?: TokenQuotaWindow;
 }
 
+/**
+ * One model the tenant serves. Engine and placement are per model because a
+ * tenant routinely mixes them: a vLLM model belongs on a GPU cluster and a
+ * llama.cpp model on a CPU one, and a tenant-wide engine cannot express that.
+ * The vLLM tuning knobs stay tenant-wide (see TenantInput) — they only ever
+ * apply to the vLLM models, and the operator ignores them for llama.cpp.
+ */
+export interface TenantModelInput {
+  modelId: string;
+  engine: TokenFactoryEngine;
+  /** HuggingFace GGUF repo ("user/repo:quant"); llamacpp only. */
+  ggufRepo?: string;
+  /** Subset of the tenant's targetClusters; empty means all of them. */
+  targetClusters: string[];
+}
+
 export interface TenantInput {
   tenantName: string;
   displayName: string;
@@ -38,11 +54,13 @@ export interface TenantInput {
   targetClusters: string[];
   nodesPerCluster: number;
   gpuPerNode: number;
+  /** Applied to the vLLM models only. */
   engineVersion: string;
   precision: string;
   maxModelLen: number;
   gpuMemoryUtilization: number;
-  modelIds: string[];
+  /** In reply-priority order (first tried first). */
+  models: TenantModelInput[];
   rules: TenantRuleInput[];
   /** GuardrailPolicy is not owned by the tenant, so a new one is created alongside it. */
   guardrail?: { name: string; isNew: boolean };
@@ -87,8 +105,9 @@ export async function getTenant(name: string): Promise<TenantInput | null> {
   const t = await getAITenant(name).catch(() => null);
   if (!t) return null;
 
-  // Hardware settings are per-model in the CRD but wizard-wide in the UI, so
-  // the first model's values stand in for the set.
+  // The vLLM tuning knobs are per-model in the CRD but wizard-wide in the UI,
+  // so the first model's values stand in for the set. Engine, GGUF repo and
+  // placement are genuinely per model and recovered as such.
   const first = t.spec.models?.[0];
   return {
     tenantName:           t.metadata.name,
@@ -104,7 +123,12 @@ export async function getTenant(name: string): Promise<TenantInput | null> {
     precision:            first?.precision || 'bf16',
     maxModelLen:          first?.maxModelLen || 4096,
     gpuMemoryUtilization: Number(first?.gpuMemoryUtilization || '0.9'),
-    modelIds:             (t.spec.models || []).map(m => m.modelId),
+    models:               (t.spec.models || []).map(m => ({
+      modelId:        m.modelId,
+      engine:         m.engine || 'upstream-vllm',
+      ggufRepo:       m.ggufRepo,
+      targetClusters: m.targetClusters || [],
+    })),
     rules:                (t.spec.rules || []).map(r => ({
       groupName:        r.groupRef,
       isNewGroup:       false,
@@ -139,16 +163,27 @@ function toSpec(input: TenantInput): AITenantSpec {
       nodesPerCluster: input.nodesPerCluster,
       gpuPerNode:      input.gpuPerNode,
     },
-    // modelIds order is the user's reply priority; the operator writes it to
-    // each child's TokenFactoryDeploymentSpec.priority.
-    models: input.modelIds.map(modelId => ({
-      modelId,
-      engine:               'upstream-vllm',
-      engineVersion:        input.engineVersion,
-      precision:            input.precision,
-      maxModelLen:          input.maxModelLen,
-      gpuMemoryUtilization: String(input.gpuMemoryUtilization),
-    })),
+    // Array order is the user's reply priority; the operator writes it to each
+    // child's TokenFactoryDeploymentSpec.priority. Each model's engine decides
+    // which of the remaining fields mean anything — llama.cpp needs a GGUF repo
+    // and ignores the vLLM knobs, and the operator rejects the wrong set.
+    models: input.models.map((m) => {
+      const isLlamaCpp = m.engine === 'llamacpp';
+      return {
+        modelId:              m.modelId,
+        engine:               m.engine,
+        engineVersion:        isLlamaCpp ? undefined : input.engineVersion,
+        ggufRepo:             isLlamaCpp ? m.ggufRepo : undefined,
+        precision:            isLlamaCpp ? undefined : input.precision,
+        maxModelLen:          input.maxModelLen,
+        gpuMemoryUtilization: isLlamaCpp ? undefined : String(input.gpuMemoryUtilization),
+        // Omit the narrowing when it is the whole placement: the operator then
+        // inherits it, so a later placement edit reaches every model.
+        targetClusters:       m.targetClusters.length && m.targetClusters.length < input.targetClusters.length
+          ? m.targetClusters
+          : undefined,
+      };
+    }),
     rules,
     guardrailPolicyRef: input.guardrail?.name,
   };

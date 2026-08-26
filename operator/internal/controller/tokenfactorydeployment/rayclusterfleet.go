@@ -130,15 +130,14 @@ func buildRayClusterFleetResources(td *aiplatformv1alpha1.TokenFactoryDeployment
 		TensorParallel: totalGPUs,
 		WorkerReplicas: workerReplicas,
 		ExtraArgs:      extraArgs,
-		GatewayNS:      aibrixGatewayNamespace,
-		GatewayName:    aibrixGatewayName,
 	}
 
-	var buf bytes.Buffer
-	if err := rayClusterFleetTemplate.Execute(&buf, data); err != nil {
+	var workload bytes.Buffer
+	if err := rayClusterFleetTemplate.Execute(&workload, data); err != nil {
 		return "", fmt.Errorf("render RayClusterFleet resources: %w", err)
 	}
-	return buf.String(), nil
+	// Metrics come from the aibrix-runtime sidecar on port 8080 here.
+	return renderModelManifests(sharedManifestDataFor(td, 8080), workload.String())
 }
 
 // precisionToDtype mirrors services/recipe-to-vllm.ts's precisionToDtype so
@@ -166,24 +165,19 @@ type rayClusterFleetData struct {
 	TensorParallel int
 	WorkerReplicas int
 	ExtraArgs      string
-	GatewayNS      string
-	GatewayName    string
 }
 
 // rayClusterFleetTemplate follows the shape AIBrix documents for multi-node
 // vLLM-on-Ray serving (see token-factory-masterplan §3 for the source doc):
-// a RayClusterFleet (head + worker group, each pod pairing a vLLM/Ray
-// container with the aibrix-runtime sidecar), a Service exposing the vLLM
-// port, and a ReferenceGrant + HTTPRoute registering the model with AIBrix's
-// gateway. The two mandatory AIBrix routing labels
-// (model.aibrix.ai/name, model.aibrix.ai/port) are set on every pod template
-// per the AIBrix production-deployment guidance.
-var rayClusterFleetTemplate = template.Must(template.New("rayclusterfleet").Parse(`apiVersion: v1
-kind: Namespace
-metadata:
-  name: {{ .Namespace }}
----
-apiVersion: orchestration.aibrix.ai/v1alpha1
+// a RayClusterFleet with a head and worker group, each pod pairing a vLLM/Ray
+// container with the aibrix-runtime sidecar. The two mandatory AIBrix routing
+// labels (model.aibrix.ai/name, model.aibrix.ai/port) are set on every pod
+// template per the AIBrix production-deployment guidance.
+//
+// This is the workload document only — the surrounding Namespace, Service,
+// ReferenceGrant and HTTPRoute are shared with the llama.cpp path and live in
+// manifests.go.
+var rayClusterFleetTemplate = template.Must(template.New("rayclusterfleet").Parse(`apiVersion: orchestration.aibrix.ai/v1alpha1
 kind: RayClusterFleet
 metadata:
   name: {{ .Name }}
@@ -306,79 +300,4 @@ spec:
                     requests:
                       cpu: "4"
                       nvidia.com/gpu: {{ .GPUPerNode }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ .Name }}
-  namespace: {{ .Namespace }}
-  labels:
-    model.aibrix.ai/name: {{ .Name }}
-    prometheus-discovery: "true"
-  annotations:
-    prometheus.io/scrape: "true"
-    prometheus.io/port: "8080"
-spec:
-  selector:
-    model.aibrix.ai/name: {{ .Name }}
-  ports:
-    - name: serve
-      port: 8000
-      protocol: TCP
-      targetPort: 8000
-    - name: http
-      port: 8080
-      protocol: TCP
-      targetPort: 8080
----
-apiVersion: gateway.networking.k8s.io/v1beta1
-kind: ReferenceGrant
-metadata:
-  name: {{ .Name }}-aibrix-gateway
-  namespace: {{ .Namespace }}
-spec:
-  from:
-    - group: gateway.networking.k8s.io
-      kind: HTTPRoute
-      namespace: {{ .GatewayNS }}
-  to:
-    - group: ""
-      kind: Service
-      name: {{ .Name }}
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: {{ .Name }}
-  namespace: {{ .GatewayNS }}
-spec:
-  parentRefs:
-    - group: gateway.networking.k8s.io
-      kind: Gateway
-      name: {{ .GatewayName }}
-      namespace: {{ .GatewayNS }}
-  rules:
-    - backendRefs:
-        - group: ""
-          kind: Service
-          name: {{ .Name }}
-          namespace: {{ .Namespace }}
-          port: 8000
-      matches:
-        - headers:
-            - name: model
-              type: Exact
-              value: {{ .Name }}
-          path:
-            type: PathPrefix
-            value: /v1/completions
-        - headers:
-            - name: model
-              type: Exact
-              value: {{ .Name }}
-          path:
-            type: PathPrefix
-            value: /v1/chat/completions
-      timeouts:
-        request: 120s
 `))

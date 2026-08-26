@@ -59,6 +59,16 @@ func routerConfigured(rs *aiplatformv1alpha1.RouterSettings) bool {
 	return rs.DatabaseURLSecretRef != nil && rs.MasterKeySecretRef != nil
 }
 
+// routerServiceType is the Service type the admin asked for, defaulting to
+// ClusterIP so the endpoint is not published unless that is a deliberate
+// choice.
+func routerServiceType(rs *aiplatformv1alpha1.RouterSettings) corev1.ServiceType {
+	if rs.ServiceType == "" {
+		return corev1.ServiceTypeClusterIP
+	}
+	return rs.ServiceType
+}
+
 // reconcileRouterWorkload applies (or, when the prerequisites are not
 // configured, removes) the meta-gateway Deployment and Service.
 func (r *RouterReconciler) reconcileRouterWorkload(ctx context.Context, rs *aiplatformv1alpha1.RouterSettings, config string) error {
@@ -74,6 +84,10 @@ func (r *RouterReconciler) reconcileRouterWorkload(ctx context.Context, rs *aipl
 			Labels:    routerLabels(),
 		},
 		Spec: corev1.ServiceSpec{
+			// ClusterIP unless the admin asked for the endpoint to be
+			// published; an empty Type would let the API server default it,
+			// which is the same thing but leaves SSA fighting over the field.
+			Type:     routerServiceType(rs),
 			Selector: routerLabels(),
 			Ports: []corev1.ServicePort{{
 				Name:       "http",

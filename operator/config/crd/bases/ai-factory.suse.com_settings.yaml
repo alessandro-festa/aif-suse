@@ -324,6 +324,25 @@ spec:
                         - key
                         - name
                         type: object
+                      publicUrl:
+                        description: |-
+                          PublicURL overrides the reported external endpoint, for when something
+                          the operator cannot see — a corporate load balancer, an ingress
+                          controller, a service mesh — fronts the router. It wins over any address
+                          read off the Service, and is the only way to report an external endpoint
+                          while keeping ServiceType at ClusterIP.
+                        type: string
+                      serviceType:
+                        description: |-
+                          ServiceType is how the router's Service is exposed. ClusterIP, the
+                          default, keeps the endpoint reachable only from inside the cluster;
+                          NodePort and LoadBalancer publish it, and the address they allocate is
+                          reported as the tenant's external endpoint.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
+                        type: string
                     type: object
                 type: object
             type: object

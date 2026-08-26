@@ -43,10 +43,10 @@ type AIBrixBundleOptions struct {
 	Image string
 }
 
-// aibrixBootstrapDefaultImage bundles both `helm` and `kubectl` on PATH,
-// runs as non-root, and works with a read-only root filesystem (verified
-// manually — see token-factory-masterplan Phase 1 notes) — the two binaries
-// the bootstrap script needs.
+// aibrixBootstrapDefaultImage carries `kubectl` on PATH, runs as non-root, and
+// works with a read-only root filesystem (verified manually — see
+// token-factory-masterplan Phase 1 notes) — the one binary the bootstrap
+// script needs.
 const aibrixBootstrapDefaultImage = "dtzar/helm-kubectl:3.16.4"
 
 // ApplyAIBrixBundle writes a single Fleet Bundle to the target cluster
@@ -139,8 +139,8 @@ func aibrixBundleName(clusterID string) string {
 // way at all. Instead this ships a small Job (a few KB) that fetches the
 // pinned release manifests itself, on the downstream cluster, at apply time
 // — mirroring the CronJob-in-a-Bundle technique in sa_merge.go, but doing the
-// heavy lifting via `helm`/`kubectl` against the canonical upstream URLs
-// instead of embedding content.
+// heavy lifting via `kubectl` against the canonical upstream URLs instead of
+// embedding content.
 //
 // Trade-off (deliberate, flagged for air-gap follow-up): the downstream
 // cluster needs egress to github.com and docker.io at apply time. There is
@@ -149,9 +149,8 @@ func aibrixBundleName(clusterID string) string {
 // One-shot only (no CronJob): unlike the pull-secret SA merge, there is no
 // "created after the fact" convergence gap to close here — installing AIBrix
 // is a point-in-time bootstrap, not an ongoing reconciliation. Re-running
-// with the same inputs is a no-op (helm upgrade --install / kubectl apply are
-// both idempotent), so the Job can simply be re-applied by hash like the
-// pull-secret merge Job.
+// with the same inputs is a no-op (kubectl apply is idempotent), so the Job
+// can simply be re-applied by hash like the pull-secret merge Job.
 func buildAIBrixBootstrapResources(image string) (string, error) {
 	if image == "" {
 		return "", fmt.Errorf("image required")
@@ -159,21 +158,17 @@ func buildAIBrixBootstrapResources(image string) (string, error) {
 
 	var scriptBuf bytes.Buffer
 	if err := aibrixBootstrapScriptTemplate.Execute(&scriptBuf, struct {
-		EnvoyGatewayChart   string
-		EnvoyGatewayVersion string
-		EnvoyGatewayNS      string
-		AIBrixNS            string
-		DependencyURL       string
-		CoreCRDsURL         string
-		CoreURL             string
+		EnvoyGatewayNS string
+		AIBrixNS       string
+		DependencyURL  string
+		CoreCRDsURL    string
+		CoreURL        string
 	}{
-		EnvoyGatewayChart:   envoyGatewayChart,
-		EnvoyGatewayVersion: envoyGatewayVersion,
-		EnvoyGatewayNS:      envoyGatewayNamespace,
-		AIBrixNS:            aibrixNamespace,
-		DependencyURL:       aibrixReleaseURL("aibrix-dependency"),
-		CoreCRDsURL:         aibrixReleaseURL("aibrix-core-crds"),
-		CoreURL:             aibrixReleaseURL("aibrix-core"),
+		EnvoyGatewayNS: envoyGatewayNamespace,
+		AIBrixNS:       aibrixNamespace,
+		DependencyURL:  aibrixReleaseURL("aibrix-dependency"),
+		CoreCRDsURL:    aibrixReleaseURL("aibrix-core-crds"),
+		CoreURL:        aibrixReleaseURL("aibrix-core"),
 	}); err != nil {
 		return "", fmt.Errorf("render AIBrix bootstrap script: %w", err)
 	}
@@ -221,8 +216,6 @@ const (
 	aibrixBootstrapServiceAccount = "aibrix-bootstrap"
 	aibrixBootstrapJobNamePrefix  = "aibrix-bootstrap"
 
-	envoyGatewayChart      = "oci://docker.io/envoyproxy/gateway-helm"
-	envoyGatewayVersion    = "v1.2.8"
 	envoyGatewayNamespace  = "envoy-gateway-system"
 	aibrixNamespace        = "aibrix-system"
 	aibrixReleaseVersion   = "v0.7.0"
@@ -233,31 +226,24 @@ func aibrixReleaseURL(manifestBaseName string) string {
 	return fmt.Sprintf(aibrixReleaseURLFormat, manifestBaseName, aibrixReleaseVersion)
 }
 
-// aibrixBootstrapScriptTemplate installs Envoy Gateway (via Helm, with the
-// EnvoyPatchPolicy extension API enabled through chart values — the chart's
-// config.envoyGateway values key covers the same config the AIBrix docs'
-// manual walkthrough applies via a separate ConfigMap-patch-and-restart, so
-// this does it atomically at install time) and then the three pinned AIBrix
-// release manifests, in that order (AIBrix's core components rely on the
-// Gateway API CRDs the dependency manifest — and Envoy Gateway's own
-// controller — provide). Uses `--server-side` for the two CRD-heavy applies,
-// matching the AIBrix docs' `kubectl apply --server-side` for the same files;
-// the small `core` manifest applies client-side.
+// aibrixBootstrapScriptTemplate applies the three pinned AIBrix release
+// manifests, in that order (AIBrix's core components rely on the Gateway API
+// CRDs the dependency manifest — and Envoy Gateway's own controller —
+// provide). Uses `--server-side` for the two CRD-heavy applies, matching the
+// AIBrix docs' `kubectl apply --server-side` for the same files; the small
+// `core` manifest applies client-side.
+//
+// Envoy Gateway is NOT installed separately: aibrix-dependency is itself a
+// rendered gateway-helm dump (namespace, CRDs, RBAC, ConfigMap, Deployment and
+// the chart's `eg-gateway-helm-certgen` pre-install hook Job), and its
+// envoy-gateway-config already carries `extensionApis.enableEnvoyPatchPolicy:
+// true` — the one setting a separate `helm upgrade --install eg` was here to
+// force. Running both installs the gateway twice and the second one fails
+// hard: the live certgen Job the first install created differs from the
+// manifest's copy in `spec.template`, which is immutable, so the apply — and
+// with it the whole bootstrap — errors out. Verified against v0.7.0.
 var aibrixBootstrapScriptTemplate = template.Must(template.New("aibrix-bootstrap-script").Parse(`set -eu
 export HOME=/tmp
-
-# --set (not a values file) deliberately: a heredoc/values-file body is
-# multi-line content nested inside this script, which is itself spliced into
-# a YAML block scalar and indented as a block (see aibrixBootstrapTemplate) —
-# indenting would shift a heredoc terminator off column 0 and break the
-# match (the same pitfall sa_merge.go's DESIRED-as-single-line comment
-# documents). --set keeps every line of this script independently valid
-# after indentation.
-helm upgrade --install eg {{ .EnvoyGatewayChart }} --version {{ .EnvoyGatewayVersion }} \
-  -n {{ .EnvoyGatewayNS }} --create-namespace --wait --timeout 5m \
-  --set config.envoyGateway.gateway.controllerName=gateway.envoyproxy.io/gatewayclass-controller \
-  --set config.envoyGateway.provider.type=Kubernetes \
-  --set config.envoyGateway.extensionApis.enableEnvoyPatchPolicy=true
 
 kubectl apply --server-side --force-conflicts -f {{ .DependencyURL }}
 kubectl apply --server-side --force-conflicts -f {{ .CoreCRDsURL }}

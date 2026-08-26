@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -52,6 +53,68 @@ var ErrRouterNotConfigured = errors.New("token factory router is not configured"
 // RouterURL is the router's in-cluster address.
 func RouterURL(operatorNamespace string) string {
 	return fmt.Sprintf("http://%s.%s:%d", RouterName, operatorNamespace, RouterPort)
+}
+
+// ExternalRouterURL is the router's address as reachable from outside the
+// cluster, or "" when it is not published anywhere.
+//
+// Precedence is settings first: a configured PublicURL wins over anything read
+// off the Service, because the whole reason to set it is that something the
+// operator cannot see — an ingress controller, a corporate load balancer, a
+// mesh gateway — is the real front door, and the Service address would be the
+// wrong answer even though it exists.
+//
+// A LoadBalancer that has not been assigned an address yet reports "", which is
+// correct: there is no external endpoint to hand out until the cloud provider
+// finishes, and guessing one would send callers somewhere that does not answer.
+func ExternalRouterURL(ctx context.Context, c client.Client, operatorNamespace string) (string, error) {
+	var s aiplatformv1alpha1.Settings
+	if err := c.Get(ctx, types.NamespacedName{Namespace: operatorNamespace, Name: SettingsName}, &s); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	rs := s.Spec.TokenFactory.Router
+	if u := strings.TrimSpace(rs.PublicURL); u != "" {
+		return strings.TrimSuffix(u, "/"), nil
+	}
+	if rs.ServiceType != corev1.ServiceTypeNodePort && rs.ServiceType != corev1.ServiceTypeLoadBalancer {
+		return "", nil
+	}
+
+	var svc corev1.Service
+	if err := c.Get(ctx, types.NamespacedName{Namespace: operatorNamespace, Name: RouterName}, &svc); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return serviceExternalURL(&svc), nil
+}
+
+// serviceExternalURL reads a published address off a Service, or "" if it has
+// none. Scheme is always http: the router serves plaintext, and anything
+// terminating TLS in front of it is exactly the case PublicURL exists for.
+//
+// NodePort deliberately yields nothing. The port is allocated cluster-wide but
+// the host is not — every node answers on it and the operator has no basis for
+// preferring one, nor (by design) any RBAC to list them. An address is only
+// ever reported when it is one callers can actually use, so NodePort needs
+// PublicURL to name the front door.
+func serviceExternalURL(svc *corev1.Service) string {
+	if svc.Spec.Type != corev1.ServiceTypeLoadBalancer {
+		return ""
+	}
+	for _, ing := range svc.Status.LoadBalancer.Ingress {
+		if host := ing.Hostname; host != "" {
+			return fmt.Sprintf("http://%s:%d", host, RouterPort)
+		}
+		if ing.IP != "" {
+			return fmt.Sprintf("http://%s:%d", ing.IP, RouterPort)
+		}
+	}
+	return ""
 }
 
 // NewRouterClient builds an admin client for the router, reading its master

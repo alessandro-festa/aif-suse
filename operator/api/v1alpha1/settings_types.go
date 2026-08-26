@@ -17,6 +17,7 @@ limitations under the License.
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -174,6 +175,20 @@ type RouterSettings struct {
 	// admin master key, which the operator also uses to call its admin API.
 	// +optional
 	MasterKeySecretRef *SecretKeyRef `json:"masterKeySecretRef,omitempty"`
+	// ServiceType is how the router's Service is exposed. ClusterIP, the
+	// default, keeps the endpoint reachable only from inside the cluster;
+	// NodePort and LoadBalancer publish it, and the address they allocate is
+	// reported as the tenant's external endpoint.
+	// +kubebuilder:validation:Enum=ClusterIP;NodePort;LoadBalancer
+	// +optional
+	ServiceType corev1.ServiceType `json:"serviceType,omitempty"`
+	// PublicURL overrides the reported external endpoint, for when something
+	// the operator cannot see — a corporate load balancer, an ingress
+	// controller, a service mesh — fronts the router. It wins over any address
+	// read off the Service, and is the only way to report an external endpoint
+	// while keeping ServiceType at ClusterIP.
+	// +optional
+	PublicURL string `json:"publicUrl,omitempty"`
 }
 
 // TokenFactorySettings configures the Token Factory meta-gateway.

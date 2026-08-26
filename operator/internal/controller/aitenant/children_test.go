@@ -23,8 +23,10 @@ func tenant(models []aiplatformv1alpha1.AITenantModel, rules []aiplatformv1alpha
 	}
 }
 
+// model builds a valid vLLM model entry: engineVersion is required for the
+// default engine (see tokenfactory.ValidateTenant).
 func model(id string) aiplatformv1alpha1.AITenantModel {
-	return aiplatformv1alpha1.AITenantModel{ModelId: id}
+	return aiplatformv1alpha1.AITenantModel{ModelId: id, EngineVersion: "0.7.1"}
 }
 
 func rule(group string, modelIDs ...string) aiplatformv1alpha1.AITenantRule {
@@ -59,6 +61,25 @@ func TestBuild_OneDeploymentPerModel(t *testing.T) {
 	}
 	if len(first.Spec.TargetClusters) != 2 {
 		t.Errorf("targetClusters: got %v", first.Spec.TargetClusters)
+	}
+}
+
+// TestBuild_PerModelClustersNarrowThePlacement: a tenant serving a GPU vLLM
+// model and a CPU llama.cpp model needs each on its own hardware, so a model
+// may narrow the placement — and a model that says nothing still gets all of
+// it.
+func TestBuild_PerModelClustersNarrowThePlacement(t *testing.T) {
+	gpu := model("Qwen/Qwen3-8B")
+	gpu.TargetClusters = []string{"c-eu-1"}
+	tn := tenant([]aiplatformv1alpha1.AITenantModel{gpu, model("meta-llama/Llama-3.1-70B")}, nil)
+
+	c := build(tn)
+
+	if got := c.Deployments[0].Spec.TargetClusters; len(got) != 1 || got[0] != "c-eu-1" {
+		t.Errorf("narrowed model: got %v want [c-eu-1]", got)
+	}
+	if got := c.Deployments[1].Spec.TargetClusters; len(got) != 2 {
+		t.Errorf("unnarrowed model should inherit the whole placement: got %v", got)
 	}
 }
 

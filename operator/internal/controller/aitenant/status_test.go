@@ -61,7 +61,7 @@ func TestRollup_PerModelAndPerCluster(t *testing.T) {
 		),
 	}
 
-	got := rollup(tn, deployments, nil, nil, "http://router:4000")
+	got := rollup(tn, deployments, nil, nil, "http://router:4000", "")
 
 	if got.Phase != aiplatformv1alpha1.AITenantPhaseDegraded {
 		t.Errorf("phase: got %q want Degraded", got.Phase)
@@ -92,7 +92,7 @@ func TestRollup_PerModelAndPerCluster(t *testing.T) {
 func TestRollup_MissingDeploymentIsPending(t *testing.T) {
 	tn := tenant([]aiplatformv1alpha1.AITenantModel{model("m1")}, nil)
 
-	got := rollup(tn, nil, nil, nil, "")
+	got := rollup(tn, nil, nil, nil, "", "")
 
 	if got.Phase != aiplatformv1alpha1.AITenantPhasePending {
 		t.Errorf("phase: got %q want Pending", got.Phase)
@@ -124,7 +124,7 @@ func TestRollup_UsageAndKeysAreScopedToTheTenantsGroups(t *testing.T) {
 		{ObjectMeta: metav1.ObjectMeta{Name: "k-b"}, Spec: aiplatformv1alpha1.ApiKeySpec{GroupRef: "team-b"}},
 	}
 
-	got := rollup(tn, nil, quotas, keys, "")
+	got := rollup(tn, nil, quotas, keys, "", "")
 
 	if len(got.Usage) != 1 || got.Usage[0].GroupRef != "team-a" || got.Usage[0].UsagePercent != 95 ||
 		got.Usage[0].LimitTokens != 1000 || got.Usage[0].Phase != aiplatformv1alpha1.TokenQuotaPhaseElevated {

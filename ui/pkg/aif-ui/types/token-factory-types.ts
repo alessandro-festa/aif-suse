@@ -2,7 +2,7 @@
 // Mirrors operator/api/v1alpha1/tokenfactorydeployment_types.go (Token Factory
 // masterplan D5/Phase 2). Kept separate from aiworkload-types.ts: this is a
 // distinct CRD, not a variant of AIWorkload.
-export type TokenFactoryEngine = 'suse-vllm' | 'upstream-vllm';
+export type TokenFactoryEngine = 'suse-vllm' | 'upstream-vllm' | 'llamacpp';
 export type TokenFactoryClusterPhase = 'Pending' | 'Running' | 'Failed';
 
 export interface TokenFactoryDeploymentSpec {
@@ -10,6 +10,8 @@ export interface TokenFactoryDeploymentSpec {
   targetNamespace:      string;
   engine:               TokenFactoryEngine;
   engineVersion?:       string;
+  /** HuggingFace GGUF repo ("user/repo[:quant]"); llamacpp only. */
+  ggufRepo?:            string;
   targetClusters:       string[];
   nodesPerCluster?:     number;
   gpuPerNode?:          number;
@@ -62,6 +64,27 @@ export interface Group {
   kind:       string;
   metadata:   { name: string };
   spec:       GroupSpec;
+}
+
+export interface ApiKeySpec {
+  groupRef: string;
+  /** Set to refuse the key at the gateway without destroying the record of it. */
+  revoked?: boolean;
+}
+
+export interface ApiKeyStatus {
+  /** Blocked at the gateway — by spec.revoked, an exhausted quota, or no model access. */
+  blocked?:    boolean;
+  models?:     string[];
+  conditions?: any[];
+}
+
+export interface ApiKey {
+  apiVersion: string;
+  kind:       string;
+  metadata:   { name: string };
+  spec:       ApiKeySpec;
+  status?:    ApiKeyStatus;
 }
 
 export interface ModelAccessRuleSpec {

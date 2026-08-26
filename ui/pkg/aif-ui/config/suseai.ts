@@ -176,7 +176,7 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
   },
   {
     name:  PAGE_TYPES.TENANTS,
-    label: 'Tenants',
+    label: 'Model Tenants',
     route: {
       name:   `c-cluster-${PRODUCT}-${PAGE_TYPES.TENANTS}`,
       params: { product: PRODUCT, cluster: BLANK_CLUSTER },

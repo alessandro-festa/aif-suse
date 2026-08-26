@@ -448,8 +448,8 @@ async function executeUpgrade() {
            above — different shape: multiple models/clusters per tenant, no
            chart version) but still visible/manageable from Workloads. -->
       <section v-if="tenants.length" class="tenants-section">
-        <h2>Tenants</h2>
-        <table class="table" role="table" aria-label="Tenants">
+        <h2>Model Tenants</h2>
+        <table class="table" role="table" aria-label="Model Tenants">
           <thead>
             <tr>
               <th>Name</th>

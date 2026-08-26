@@ -56,31 +56,51 @@ spec:
               one or more clusters, unified behind the Token Factory meta-gateway.
             properties:
               engine:
-                description: Engine selects SUSE-curated vLLM or upstream vLLM.
+                description: Engine selects SUSE-curated vLLM, upstream vLLM, or CPU
+                  llama.cpp.
                 enum:
                 - suse-vllm
                 - upstream-vllm
+                - llamacpp
                 type: string
               engineVersion:
-                description: EngineVersion is required when Engine=upstream-vllm.
+                description: |-
+                  EngineVersion is required when Engine is a vLLM build (validated by
+                  tokenfactory.ValidateTenant). For llamacpp it is the llama.cpp image tag
+                  and is optional — empty means the rolling "server" tag.
+                type: string
+              ggufRepo:
+                description: |-
+                  GGUFRepo is the HuggingFace GGUF repository llama.cpp pulls with -hf,
+                  as "user/repo" or "user/repo:quant" (the quant is a case-insensitive
+                  filename match, defaulting to Q4_K_M). Required when Engine=llamacpp,
+                  and must be empty otherwise.
+
+                  This is separate from ModelId because catalog ids are safetensors repos
+                  while llama.cpp needs a GGUF one — usually republished under a different
+                  owner. Keeping them apart leaves ModelId as the caller-visible model name
+                  the LiteLLM router renders into model_name, so it never degrades into a
+                  quantisation string.
                 type: string
               gpuMemoryUtilization:
                 description: |-
                   GPUMemoryUtilization is the 0-1 fraction of GPU memory vLLM may use,
                   e.g. "0.9"; passed as --gpu-memory-utilization. A string (not a
                   number) — controller-gen flags raw floats in CRD schemas as
-                  cross-language-unsafe.
+                  cross-language-unsafe. Ignored when Engine=llamacpp.
                 type: string
               gpuPerNode:
                 default: 1
-                description: GPUPerNode is the GPU count requested per node.
+                description: |-
+                  GPUPerNode is the GPU count requested per node. Ignored when
+                  Engine=llamacpp, which requests no GPUs at all.
                 format: int32
                 minimum: 1
                 type: integer
               maxModelLen:
                 description: |-
                   MaxModelLen is the served context window; passed to vLLM as
-                  --max-model-len.
+                  --max-model-len, and to llama.cpp as --ctx-size.
                 format: int32
                 minimum: 1
                 type: integer
@@ -91,8 +111,10 @@ spec:
                 type: string
               nodesPerCluster:
                 default: 1
-                description: NodesPerCluster is the Ray worker node count per cluster
-                  (RayClusterFleet).
+                description: |-
+                  NodesPerCluster is the Ray worker node count per cluster
+                  (RayClusterFleet). On the llamacpp path there is no Ray cluster, so it
+                  is the Deployment's replica count instead.
                 format: int32
                 minimum: 1
                 type: integer
@@ -100,6 +122,8 @@ spec:
                 description: |-
                   Precision is the serving dtype (e.g. bf16, fp16); passed to vLLM as
                   --dtype. Mirrors VllmSelections.precision on the single-node AppCo path.
+                  Ignored when Engine=llamacpp — GGUF quantisation carries the precision,
+                  selected via the quant suffix on GGUFRepo.
                 type: string
               priority:
                 description: |-

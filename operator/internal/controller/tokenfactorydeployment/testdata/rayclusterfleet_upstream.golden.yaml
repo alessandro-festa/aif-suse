@@ -1,0 +1,203 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: models
+---
+apiVersion: orchestration.aibrix.ai/v1alpha1
+kind: RayClusterFleet
+metadata:
+  name: tfd-default-qwen-coder
+  namespace: models
+  labels:
+    model.aibrix.ai/name: tfd-default-qwen-coder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      model.aibrix.ai/name: tfd-default-qwen-coder
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        model.aibrix.ai/name: tfd-default-qwen-coder
+      annotations:
+        ray.io/overwrite-container-cmd: "true"
+    spec:
+      rayVersion: "2.10.0"
+      headGroupSpec:
+        rayStartParams:
+          dashboard-host: "0.0.0.0"
+        template:
+          metadata:
+            labels:
+              model.aibrix.ai/name: tfd-default-qwen-coder
+              model.aibrix.ai/port: "8000"
+          spec:
+            containers:
+              - name: ray-head
+                image: vllm/vllm-openai:v0.7.1
+                command: ["/bin/bash", "-c"]
+                args:
+                  - >
+                    ulimit -n 65536 &&
+                    eval "$KUBERAY_GEN_RAY_START_CMD" &
+                    until curl --max-time 5 --fail http://127.0.0.1:8265 > /dev/null 2>&1; do sleep 2; done &&
+                    vllm serve Qwen/Qwen2.5-Coder-7B-Instruct
+                    --served-model-name tfd-default-qwen-coder
+                    --tensor-parallel-size 2
+                    --distributed-executor-backend ray
+                    --host 0.0.0.0
+                    --port 8000 --dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.9
+                ports:
+                  - containerPort: 6379
+                    name: gcs-server
+                  - containerPort: 8265
+                    name: dashboard
+                  - containerPort: 10001
+                    name: client
+                  - containerPort: 8000
+                    name: service
+                resources:
+                  limits:
+                    cpu: "4"
+                    nvidia.com/gpu: 1
+                  requests:
+                    cpu: "4"
+                    nvidia.com/gpu: 1
+              - name: aibrix-runtime
+                image: aibrix/runtime:v0.3.0
+                command: ["aibrix_runtime", "--port", "8080"]
+                env:
+                  - name: INFERENCE_ENGINE
+                    value: vllm
+                  - name: INFERENCE_ENGINE_ENDPOINT
+                    value: http://localhost:8000
+                ports:
+                  - containerPort: 8080
+                    protocol: TCP
+                readinessProbe:
+                  httpGet:
+                    path: /ready
+                    port: 8080
+                  initialDelaySeconds: 5
+                  periodSeconds: 10
+                resources:
+                  limits:
+                    cpu: "1"
+                  requests:
+                    cpu: "1"
+      workerGroupSpecs:
+        - groupName: worker
+          replicas: 1
+          minReplicas: 1
+          maxReplicas: 1
+          rayStartParams: {}
+          template:
+            metadata:
+              labels:
+                model.aibrix.ai/name: tfd-default-qwen-coder
+            spec:
+              containers:
+                - name: ray-worker
+                  image: vllm/vllm-openai:v0.7.1
+                  env:
+                    - name: MY_POD_IP
+                      valueFrom:
+                        fieldRef:
+                          fieldPath: status.podIP
+                  command: ["/bin/bash", "-c"]
+                  args:
+                    - >
+                      ulimit -n 65536 &&
+                      eval "$KUBERAY_GEN_RAY_START_CMD --node-ip-address=$MY_POD_IP" &&
+                      tail -f /dev/null
+                  lifecycle:
+                    preStop:
+                      exec:
+                        command: ["/bin/sh", "-c", "ray stop"]
+                  resources:
+                    limits:
+                      cpu: "4"
+                      nvidia.com/gpu: 1
+                    requests:
+                      cpu: "4"
+                      nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tfd-default-qwen-coder
+  namespace: models
+  labels:
+    model.aibrix.ai/name: tfd-default-qwen-coder
+    prometheus-discovery: "true"
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+spec:
+  selector:
+    model.aibrix.ai/name: tfd-default-qwen-coder
+  ports:
+    - name: serve
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: tfd-default-qwen-coder-aibrix-gateway
+  namespace: models
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: aibrix-system
+  to:
+    - group: ""
+      kind: Service
+      name: tfd-default-qwen-coder
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: tfd-default-qwen-coder
+  namespace: aibrix-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: aibrix-eg
+      namespace: aibrix-system
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: tfd-default-qwen-coder
+          namespace: models
+          port: 8000
+      matches:
+        - headers:
+            - name: model
+              type: Exact
+              value: tfd-default-qwen-coder
+          path:
+            type: PathPrefix
+            value: /v1/completions
+        - headers:
+            - name: model
+              type: Exact
+              value: tfd-default-qwen-coder
+          path:
+            type: PathPrefix
+            value: /v1/chat/completions
+      timeouts:
+        request: 120s

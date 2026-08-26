@@ -43,25 +43,42 @@ type AITenantModel struct {
 	// ModelId is the Models-catalog id (recipes.vllm.ai hf id) to serve.
 	// +kubebuilder:validation:MinLength=1
 	ModelId string `json:"modelId"`
-	// Engine selects SUSE-curated vLLM or upstream vLLM.
+	// Engine selects SUSE-curated vLLM, upstream vLLM, or CPU llama.cpp.
 	// +kubebuilder:default=upstream-vllm
 	// +optional
 	Engine TokenFactoryEngine `json:"engine,omitempty"`
-	// EngineVersion is required when Engine=upstream-vllm.
+	// EngineVersion is required when Engine is a vLLM build; for llamacpp it
+	// is the optional image tag.
 	// +optional
 	EngineVersion string `json:"engineVersion,omitempty"`
-	// Precision is the serving dtype (e.g. bf16), passed as --dtype.
+	// GGUFRepo is the HuggingFace GGUF repository ("user/repo[:quant]")
+	// llama.cpp pulls with -hf. Required when Engine=llamacpp, must be empty
+	// otherwise. See TokenFactoryDeploymentSpec.GGUFRepo for why this is
+	// separate from ModelId.
+	// +optional
+	GGUFRepo string `json:"ggufRepo,omitempty"`
+	// Precision is the serving dtype (e.g. bf16), passed as --dtype. Ignored
+	// when Engine=llamacpp — GGUF quantisation carries the precision.
 	// +optional
 	Precision string `json:"precision,omitempty"`
-	// MaxModelLen is the served context window, passed as --max-model-len.
+	// MaxModelLen is the served context window, passed as --max-model-len
+	// (vLLM) or --ctx-size (llama.cpp).
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxModelLen int32 `json:"maxModelLen,omitempty"`
 	// GPUMemoryUtilization is the 0-1 fraction of GPU memory vLLM may use,
 	// e.g. "0.9". A string, not a number, for the reason given on
-	// TokenFactoryDeploymentSpec.
+	// TokenFactoryDeploymentSpec. Ignored when Engine=llamacpp.
 	// +optional
 	GPUMemoryUtilization string `json:"gpuMemoryUtilization,omitempty"`
+	// TargetClusters narrows this model to a subset of
+	// Placement.TargetClusters; empty means every cluster in the placement.
+	// A tenant mixing engines needs this — a GPU vLLM model and a CPU
+	// llama.cpp model belong on different clusters, and the placement alone
+	// cannot say which is which.
+	// +listType=set
+	// +optional
+	TargetClusters []string `json:"targetClusters,omitempty"`
 }
 
 // AITenantPlacement says where the tenant's models run. Sites (NetBox
@@ -210,9 +227,16 @@ type AITenantStatus struct {
 	// +optional
 	Phase AITenantPhase `json:"phase,omitempty"`
 	// EndpointURL is the single OpenAI-compatible endpoint the tenant's API
-	// keys authenticate against.
+	// keys authenticate against, in in-cluster DNS. Always set; reachable only
+	// from workloads running in the cluster.
 	// +optional
 	EndpointURL string `json:"endpointUrl,omitempty"`
+	// ExternalEndpointURL is the same endpoint as reachable from outside the
+	// cluster. Empty when the router is not published and no public URL is
+	// configured, which is the default — an absent value means "there is no
+	// external address", not "it is unknown".
+	// +optional
+	ExternalEndpointURL string `json:"externalEndpointUrl,omitempty"`
 	// Models is the per-model rollup.
 	// +optional
 	Models []AITenantModelStatus `json:"models,omitempty"`

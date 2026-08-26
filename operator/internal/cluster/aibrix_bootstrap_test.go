@@ -75,8 +75,6 @@ func TestApplyAIBrixBundle_EmitsBootstrapJob(t *testing.T) {
 		"kind: ClusterRoleBinding", "name: cluster-admin",
 		"kind: Job", "aibrix-bootstrap-",
 		"image: dtzar/helm-kubectl:3.16.4",
-		"helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm",
-		"--set config.envoyGateway.extensionApis.enableEnvoyPatchPolicy=true",
 		"kubectl apply --server-side --force-conflicts",
 		"aibrix-dependency-v0.7.0.yaml",
 		"aibrix-core-crds-v0.7.0.yaml",
@@ -86,6 +84,14 @@ func TestApplyAIBrixBundle_EmitsBootstrapJob(t *testing.T) {
 		if !strings.Contains(content, needle) {
 			t.Errorf("bootstrap manifest missing %q, got:\n%s", needle, content)
 		}
+	}
+
+	// aibrix-dependency installs Envoy Gateway itself. Installing it a second
+	// time leaves a live `eg-gateway-helm-certgen` Job whose immutable
+	// spec.template the manifest's copy cannot overwrite, and the apply — with
+	// it the whole bootstrap — fails.
+	if strings.Contains(content, "helm ") {
+		t.Errorf("bootstrap script must not install Envoy Gateway separately, got:\n%s", content)
 	}
 
 	// No heredoc: a `<<'WORD'` terminator would be indented by the block-scalar

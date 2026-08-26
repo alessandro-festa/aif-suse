@@ -240,7 +240,7 @@ func (b *bundleClient) ApplyPullSecretBundle(ctx context.Context, secrets []*cor
 			// which can make it uninstall a healthy long-named release as
 			// "unknown". Use Fleet's exact capping algorithm so existing releases
 			// are adopted safely when this field first appears.
-			"releaseName":   pullSecretReleaseName(bundleName),
+			"releaseName":   HelmReleaseName(bundleName),
 			"takeOwnership": true,
 		},
 	}
@@ -255,23 +255,26 @@ func (b *bundleClient) ApplyPullSecretBundle(ctx context.Context, secrets []*cor
 }
 
 const (
-	pullSecretHelmReleaseNameMax = 53
-	pullSecretHelmHashLen        = 5
+	helmReleaseNameMax = 53
+	helmReleaseHashLen = 5
 )
 
-// pullSecretReleaseName mirrors Fleet's names.HelmReleaseName/Limit behavior
-// for the DNS-label-safe Bundle names produced by pullSecretBundleName.
+// HelmReleaseName mirrors Fleet's names.HelmReleaseName/Limit behavior for a
+// DNS-label-safe Bundle name. Every Bundle that sets spec.helm.releaseName
+// must pass its name through this: Bundle names are only capped at 63 (the
+// DNS-label limit) but Fleet rejects a releaseName over 53, so the two limits
+// disagree for any name in between and the Bundle is refused outright.
 // Matching Fleet's MD5-derived five-character suffix is migration-critical:
 // an already-installed implicit release must get the same name after the
 // operator starts setting spec.helm.releaseName explicitly.
-func pullSecretReleaseName(name string) string {
-	if len(name) <= pullSecretHelmReleaseNameMax {
+func HelmReleaseName(name string) string {
+	if len(name) <= helmReleaseNameMax {
 		return name
 	}
 
 	digest := md5.Sum([]byte(name))
-	suffix := hex.EncodeToString(digest[:])[:pullSecretHelmHashLen]
-	headLen := pullSecretHelmReleaseNameMax - pullSecretHelmHashLen - 1
+	suffix := hex.EncodeToString(digest[:])[:helmReleaseHashLen]
+	headLen := helmReleaseNameMax - helmReleaseHashLen - 1
 	separator := "-"
 	if name[headLen-1] == '-' {
 		separator = ""

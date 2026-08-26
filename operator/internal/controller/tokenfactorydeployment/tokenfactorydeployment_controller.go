@@ -47,8 +47,8 @@ var (
 
 // TokenFactoryDeploymentReconciler reconciles TokenFactoryDeployment objects:
 // for each spec.targetClusters entry it ensures AIBrix is bootstrapped there
-// (Phase 1, cluster.ApplyAIBrixBundle) and delivers a RayClusterFleet exposing
-// the model (this file's buildRayClusterFleetResources), then mirrors Fleet's
+// (Phase 1, cluster.ApplyAIBrixBundle) and delivers the workload exposing the
+// model (manifests.go's buildModelResources), then mirrors Fleet's
 // per-cluster BundleDeployment state into status.clusterStatuses — the same
 // technique AIWorkloadReconciler uses for its Fleet-strategy workloads.
 type TokenFactoryDeploymentReconciler struct {
@@ -119,19 +119,19 @@ func (r *TokenFactoryDeploymentReconciler) reconcileClusters(ctx context.Context
 			return fmt.Errorf("bootstrap AIBrix on cluster %s: %w", clusterID, err)
 		}
 	}
-	return r.deliverRayClusterFleetBundle(ctx, td)
+	return r.deliverModelBundle(ctx, td)
 }
 
-// deliverRayClusterFleetBundle ships one Fleet Bundle per Fleet workspace
-// (fleet-local for the "local" sentinel, fleet-default for everything else —
-// mirroring internal/controller/aiworkload/blueprint.go's local/downstream
-// split) carrying the same RayClusterFleet/Service/HTTPRoute content to every
+// deliverModelBundle ships one Fleet Bundle per Fleet workspace (fleet-local
+// for the "local" sentinel, fleet-default for everything else — mirroring
+// internal/controller/aiworkload/blueprint.go's local/downstream split)
+// carrying the same workload/Service/HTTPRoute content to every
 // spec.targetClusters entry. A workspace whose targets all disappeared (the
 // CR was edited to drop clusters) has its Bundle deleted.
-func (r *TokenFactoryDeploymentReconciler) deliverRayClusterFleetBundle(ctx context.Context, td *aiplatformv1alpha1.TokenFactoryDeployment) error {
-	content, err := buildRayClusterFleetResources(td)
+func (r *TokenFactoryDeploymentReconciler) deliverModelBundle(ctx context.Context, td *aiplatformv1alpha1.TokenFactoryDeployment) error {
+	content, err := buildModelResources(td)
 	if err != nil {
-		return fmt.Errorf("build RayClusterFleet resources: %w", err)
+		return fmt.Errorf("build model resources: %w", err)
 	}
 
 	localTargets := make([]any, 0)
@@ -177,7 +177,11 @@ func (r *TokenFactoryDeploymentReconciler) deliverRayClusterFleetBundle(ctx cont
 			},
 			"targets": pair.targets,
 			"helm": map[string]any{
-				"releaseName":   bundleName,
+				// resourceName caps at 63 (DNS label) but Fleet rejects a
+				// releaseName over 53, so the Bundle name cannot be reused
+				// verbatim — a tenant-generated name lands between the two
+				// limits and Fleet refuses the whole Bundle.
+				"releaseName":   cluster.HelmReleaseName(bundleName),
 				"takeOwnership": true,
 			},
 		}

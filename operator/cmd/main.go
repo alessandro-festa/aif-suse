@@ -312,6 +312,7 @@ func main() {
 	api.NewVersionHandler(version, commit, os.Getenv("CHART_VERSION")).Register(mux)
 	api.NewCatalogHandler(mgr.GetClient(), operatorNamespace).Register(mux)
 	api.NewModelsHandler().Register(mux)
+	api.NewHuggingFaceHandler().Register(mux)
 	srv := &http.Server{Addr: apiBindAddr, Handler: api.Chain(mux)}
 
 	ctx := ctrl.SetupSignalHandler()

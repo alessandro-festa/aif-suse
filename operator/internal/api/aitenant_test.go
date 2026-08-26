@@ -44,7 +44,7 @@ func TestAITenantHandler_CRUD(t *testing.T) {
 	mux := http.NewServeMux()
 	NewAITenantHandler(c).Register(mux)
 
-	create := tenantBody("acme", []any{map[string]any{"modelId": "Qwen/Qwen3-8B"}}, nil)
+	create := tenantBody("acme", []any{map[string]any{"modelId": "Qwen/Qwen3-8B", "engineVersion": "0.7.1"}}, nil)
 
 	if w := doJSON(t, mux, "POST", "/api/v1/tenants", create); w.Code != http.StatusCreated {
 		t.Fatalf("create: expected 201, got %d: %s", w.Code, w.Body.String())
@@ -63,8 +63,8 @@ func TestAITenantHandler_CRUD(t *testing.T) {
 	}
 
 	update := tenantBody("acme", []any{
-		map[string]any{"modelId": "Qwen/Qwen3-8B"},
-		map[string]any{"modelId": "meta-llama/Llama-3.1-70B"},
+		map[string]any{"modelId": "Qwen/Qwen3-8B", "engineVersion": "0.7.1"},
+		map[string]any{"modelId": "meta-llama/Llama-3.1-70B", "engineVersion": "0.7.1"},
 	}, nil)
 	w := doJSON(t, mux, "PATCH", "/api/v1/tenants/acme", update)
 	if w.Code != http.StatusOK {
@@ -96,10 +96,10 @@ func TestAITenantHandler_RejectsSpecTheControllerWouldRefuse(t *testing.T) {
 
 	cases := map[string]map[string]any{
 		"a rule granting a model the tenant does not serve": tenantBody("acme",
-			[]any{map[string]any{"modelId": "m1"}},
+			[]any{map[string]any{"modelId": "m1", "engineVersion": "0.7.1"}},
 			[]any{map[string]any{"groupRef": "team-a", "modelIds": []string{"m2"}}}),
 		"the same model twice": tenantBody("acme",
-			[]any{map[string]any{"modelId": "m1"}, map[string]any{"modelId": "m1"}}, nil),
+			[]any{map[string]any{"modelId": "m1", "engineVersion": "0.7.1"}, map[string]any{"modelId": "m1", "engineVersion": "0.7.1"}}, nil),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -112,10 +112,10 @@ func TestAITenantHandler_RejectsSpecTheControllerWouldRefuse(t *testing.T) {
 	// The same guard has to hold on update, or an existing tenant can be
 	// edited into a state the controller refuses to apply.
 	if w := doJSON(t, mux, "POST", "/api/v1/tenants",
-		tenantBody("acme", []any{map[string]any{"modelId": "m1"}}, nil)); w.Code != http.StatusCreated {
+		tenantBody("acme", []any{map[string]any{"modelId": "m1", "engineVersion": "0.7.1"}}, nil)); w.Code != http.StatusCreated {
 		t.Fatalf("create: expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	bad := tenantBody("acme", []any{map[string]any{"modelId": "m1"}},
+	bad := tenantBody("acme", []any{map[string]any{"modelId": "m1", "engineVersion": "0.7.1"}},
 		[]any{map[string]any{"groupRef": "team-a", "modelIds": []string{"m2"}}})
 	if w := doJSON(t, mux, "PATCH", "/api/v1/tenants/acme", bad); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("update: expected 422, got %d: %s", w.Code, w.Body.String())

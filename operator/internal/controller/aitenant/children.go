@@ -23,6 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	aiplatformv1alpha1 "github.com/SUSE/aif-operator/api/v1alpha1"
+	"github.com/SUSE/aif-operator/internal/tokenfactory"
 )
 
 const (
@@ -102,9 +103,10 @@ func build(t *aiplatformv1alpha1.AITenant) children {
 			Spec: aiplatformv1alpha1.TokenFactoryDeploymentSpec{
 				ModelId:              m.ModelId,
 				TargetNamespace:      ns,
-				Engine:               engineOrDefault(m.Engine),
+				Engine:               tokenfactory.EngineOrDefault(m.Engine),
 				EngineVersion:        m.EngineVersion,
-				TargetClusters:       t.Spec.Placement.TargetClusters,
+				GGUFRepo:             m.GGUFRepo,
+				TargetClusters:       modelClusters(t, m),
 				NodesPerCluster:      t.Spec.Placement.NodesPerCluster,
 				GPUPerNode:           t.Spec.Placement.GPUPerNode,
 				Precision:            m.Precision,
@@ -162,11 +164,14 @@ func build(t *aiplatformv1alpha1.AITenant) children {
 	return c
 }
 
-func engineOrDefault(e aiplatformv1alpha1.TokenFactoryEngine) aiplatformv1alpha1.TokenFactoryEngine {
-	if e == "" {
-		return aiplatformv1alpha1.TokenFactoryEngineUpstreamVLLM
+// modelClusters is where one model runs: its own narrowing when it has one,
+// the tenant's whole placement otherwise. Validation guarantees the narrowing
+// is a subset of the placement, so this never widens it.
+func modelClusters(t *aiplatformv1alpha1.AITenant, m aiplatformv1alpha1.AITenantModel) []string {
+	if len(m.TargetClusters) > 0 {
+		return m.TargetClusters
 	}
-	return e
+	return t.Spec.Placement.TargetClusters
 }
 
 func ownerReference(t *aiplatformv1alpha1.AITenant) metav1.OwnerReference {

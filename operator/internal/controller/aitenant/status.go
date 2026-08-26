@@ -59,13 +59,17 @@ func rollup(
 	quotas []aiplatformv1alpha1.TokenQuotaPolicy,
 	apiKeys []aiplatformv1alpha1.ApiKey,
 	endpointURL string,
+	externalEndpointURL string,
 ) aiplatformv1alpha1.AITenantStatus {
 	byName := make(map[string]*aiplatformv1alpha1.TokenFactoryDeployment, len(deployments))
 	for i := range deployments {
 		byName[deployments[i].Name] = &deployments[i]
 	}
 
-	status := aiplatformv1alpha1.AITenantStatus{EndpointURL: endpointURL}
+	status := aiplatformv1alpha1.AITenantStatus{
+		EndpointURL:         endpointURL,
+		ExternalEndpointURL: externalEndpointURL,
+	}
 
 	var allPhases []aiplatformv1alpha1.TokenFactoryClusterPhase
 	perCluster := map[string][]aiplatformv1alpha1.TokenFactoryClusterPhase{}

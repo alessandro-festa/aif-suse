@@ -4,7 +4,7 @@
       <header class="fixed-header">
         <div class="header-row">
           <div>
-            <h1>Tenants</h1>
+            <h1>Model Tenants</h1>
             <p class="page-subtitle">
               Each tenant is a customer — an application or group of applications — with its own
               models, access rules, quota and a single OpenAI-compatible endpoint.
@@ -68,6 +68,7 @@
               </span>
             </td>
             <td class="text-right">
+              <button class="btn btn-sm role-secondary" type="button" @click="test(t.name)">Test</button>
               <button class="btn btn-sm role-secondary" type="button" @click="edit(t.name)">Edit</button>
               <button class="btn btn-sm role-secondary" type="button" @click="remove(t.name)">Delete</button>
             </td>
@@ -128,6 +129,15 @@ export default defineComponent({
         query:  { tenant: name },
       }).catch(() => {});
     };
+    // Same page, opened straight at the endpoint step, where the key can be
+    // issued and the endpoint tried without stepping through the whole wizard.
+    const test = (name: string) => {
+      $router?.push({
+        name:   'c-cluster-suseai-tenant-wizard',
+        params: { cluster: currentClusterId },
+        query:  { tenant: name, step: 'endpoint' },
+      }).catch(() => {});
+    };
 
     // Deleting the tenant garbage-collects its deployments and access rules;
     // its groups and quota policies are shared and deliberately survive.
@@ -161,7 +171,7 @@ export default defineComponent({
 
     onMounted(load);
 
-    return { QUOTA_COLOR_STOPS, loading, error, tenants, createNew, edit, remove, phaseBadgeClass, phaseBadgeIcon };
+    return { QUOTA_COLOR_STOPS, loading, error, tenants, createNew, edit, test, remove, phaseBadgeClass, phaseBadgeIcon };
   }
 });
 </script>

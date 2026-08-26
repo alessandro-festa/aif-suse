@@ -14,10 +14,14 @@ export interface AITenantModel {
   modelId:               string;
   engine?:               TokenFactoryEngine;
   engineVersion?:        string;
+  /** HuggingFace GGUF repo ("user/repo[:quant]"); llamacpp only. */
+  ggufRepo?:             string;
   precision?:            string;
   maxModelLen?:          number;
   /** 0-1 fraction as a string, e.g. "0.9". */
   gpuMemoryUtilization?: string;
+  /** Subset of placement.targetClusters; empty means all of them. */
+  targetClusters?:       string[];
 }
 
 export interface AITenantPlacement {
@@ -74,7 +78,10 @@ export interface AITenantGroupUsage {
 
 export interface AITenantStatus {
   phase?:              AITenantPhase;
+  /** In-cluster DNS; always set, reachable only from inside the cluster. */
   endpointUrl?:        string;
+  /** Reachable from outside; empty means the router is not published. */
+  externalEndpointUrl?: string;
   models?:             AITenantModelStatus[];
   clusterStatuses?:    TokenFactoryClusterStatus[];
   usage?:              AITenantGroupUsage[];

@@ -66,8 +66,8 @@ func TestDeliverRayClusterFleetBundle_LocalAndDownstreamSplit(t *testing.T) {
 		},
 	}
 
-	if err := r.deliverRayClusterFleetBundle(context.Background(), td); err != nil {
-		t.Fatalf("deliverRayClusterFleetBundle: %v", err)
+	if err := r.deliverModelBundle(context.Background(), td); err != nil {
+		t.Fatalf("deliverModelBundle: %v", err)
 	}
 
 	bundleName := resourceName("default", "qwen")
@@ -100,11 +100,66 @@ func TestDeliverRayClusterFleetBundle_LocalAndDownstreamSplit(t *testing.T) {
 	}
 
 	// Both bundles ship the same content (one Bundle per Fleet workspace, not
-	// per cluster — see deliverRayClusterFleetBundle's doc comment).
+	// per cluster — see deliverModelBundle's doc comment).
 	localResources, _, _ := unstructured.NestedSlice(localBundle.Object, "spec", "resources")
 	downstreamResources, _, _ := unstructured.NestedSlice(downstreamBundle.Object, "spec", "resources")
 	if len(localResources) != 1 || len(downstreamResources) != 1 {
 		t.Fatalf("expected 1 resource entry per bundle, got local=%d downstream=%d", len(localResources), len(downstreamResources))
+	}
+}
+
+// TestDeliverModelBundle_CapsHelmReleaseName guards the two disagreeing
+// limits: resourceName caps the Bundle name at 63 (DNS label) but Fleet
+// rejects spec.helm.releaseName over 53. A tenant-generated name lands
+// between them, and reusing the Bundle name verbatim made Fleet refuse the
+// whole Bundle — so no BundleDeployment, no status, and the tenant sat in
+// Pending forever with the failure only visible in the operator log.
+func TestDeliverModelBundle_CapsHelmReleaseName(t *testing.T) {
+	scheme := newTestScheme(t)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	r := &TokenFactoryDeploymentReconciler{Client: c, Scheme: scheme}
+
+	// Mirrors what the Tenants wizard generates: tenant namespace plus
+	// "<tenant>--<slugified model id>".
+	const ns = "tenant-tenant-ht40bn"
+	const name = "tenant-ht40bn--deepseek-ai-deepseek-r1"
+
+	td := &aiplatformv1alpha1.TokenFactoryDeployment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec: aiplatformv1alpha1.TokenFactoryDeploymentSpec{
+			ModelId:         "deepseek-ai/DeepSeek-R1",
+			TargetNamespace: ns,
+			Engine:          aiplatformv1alpha1.TokenFactoryEngineUpstreamVLLM,
+			EngineVersion:   "v0.7.1",
+			TargetClusters:  []string{"c-abc123"},
+			NodesPerCluster: 1,
+			GPUPerNode:      1,
+		},
+	}
+
+	bundleName := resourceName(ns, name)
+	if len(bundleName) <= 53 {
+		t.Fatalf("fixture no longer exercises the gap: bundle name is %d chars, want >53", len(bundleName))
+	}
+
+	if err := r.deliverModelBundle(context.Background(), td); err != nil {
+		t.Fatalf("deliverModelBundle: %v", err)
+	}
+
+	var bundle unstructured.Unstructured
+	bundle.SetGroupVersionKind(bundleGVK)
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "fleet-default", Name: bundleName}, &bundle); err != nil {
+		t.Fatalf("get bundle: %v", err)
+	}
+	release, found, err := unstructured.NestedString(bundle.Object, "spec", "helm", "releaseName")
+	if err != nil || !found {
+		t.Fatalf("spec.helm.releaseName: found=%v err=%v", found, err)
+	}
+	if len(release) > 53 {
+		t.Errorf("releaseName is %d chars (%q), want <=53", len(release), release)
+	}
+	if release == bundleName {
+		t.Errorf("releaseName was not capped: %q", release)
 	}
 }
 
@@ -130,13 +185,13 @@ func TestDeliverRayClusterFleetBundle_PrunesDroppedWorkspace(t *testing.T) {
 		Spec:       base,
 	}
 	td.Spec.TargetClusters = []string{"local", "c-abc123"}
-	if err := r.deliverRayClusterFleetBundle(context.Background(), td); err != nil {
+	if err := r.deliverModelBundle(context.Background(), td); err != nil {
 		t.Fatalf("initial deliver: %v", err)
 	}
 
 	// Drop the downstream cluster entirely.
 	td.Spec.TargetClusters = []string{"local"}
-	if err := r.deliverRayClusterFleetBundle(context.Background(), td); err != nil {
+	if err := r.deliverModelBundle(context.Background(), td); err != nil {
 		t.Fatalf("second deliver: %v", err)
 	}
 

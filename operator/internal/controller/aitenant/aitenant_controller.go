@@ -197,7 +197,15 @@ func (r *Reconciler) observe(ctx context.Context, tenant *aiplatformv1alpha1.AIT
 		return fmt.Errorf("list api keys: %w", err)
 	}
 
-	status := rollup(tenant, deployments.Items, quotas.Items, keys.Items, tokenfactory.RouterURL(r.OperatorNamespace))
+	// An unreadable external address is not worth failing the whole status
+	// over — the in-cluster endpoint is the one the tenant cannot work without.
+	external, err := tokenfactory.ExternalRouterURL(ctx, r.Client, r.OperatorNamespace)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "resolve external router endpoint")
+	}
+
+	status := rollup(tenant, deployments.Items, quotas.Items, keys.Items,
+		tokenfactory.RouterURL(r.OperatorNamespace), external)
 	status.Conditions = tenant.Status.Conditions
 	tenant.Status = status
 	return nil
@@ -237,12 +245,56 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				return r.tenantsUsingGroup(ctx, policy.Spec.GroupRef)
 			})).
+		// Keys are issued and deleted by the REST API, not by this controller,
+		// so without this watch status.apiKeyNames only caught up when
+		// something else happened to touch the tenant.
+		Watches(&aiplatformv1alpha1.ApiKey{}, handler.EnqueueRequestsFromMapFunc(
+			func(ctx context.Context, obj client.Object) []reconcile.Request {
+				key, ok := obj.(*aiplatformv1alpha1.ApiKey)
+				if !ok {
+					return nil
+				}
+				return r.tenantsUsingGroup(ctx, key.Spec.GroupRef)
+			})).
+		// The reported endpoint comes from Settings and, for a LoadBalancer,
+		// from the router Service's assigned address. Both change outside any
+		// tenant, and every tenant reports the same endpoint, so both fan out
+		// to all of them.
+		Watches(&aiplatformv1alpha1.Settings{}, handler.EnqueueRequestsFromMapFunc(
+			func(ctx context.Context, obj client.Object) []reconcile.Request {
+				if obj.GetNamespace() != r.OperatorNamespace || obj.GetName() != tokenfactory.SettingsName {
+					return nil
+				}
+				return r.allTenants(ctx)
+			})).
+		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(
+			func(ctx context.Context, obj client.Object) []reconcile.Request {
+				if obj.GetNamespace() != r.OperatorNamespace || obj.GetName() != tokenfactory.RouterName {
+					return nil
+				}
+				return r.allTenants(ctx)
+			})).
 		Named("aitenant").
 		Complete(r)
 }
 
 // tenantsUsingGroup is the fan-out from a group-scoped resource to the tenants
 // whose rules reference it.
+// allTenants enqueues every tenant, for the cluster-wide inputs — the router's
+// address and the settings behind it — that are the same for all of them.
+func (r *Reconciler) allTenants(ctx context.Context) []reconcile.Request {
+	var tenants aiplatformv1alpha1.AITenantList
+	if err := r.List(ctx, &tenants); err != nil {
+		log.FromContext(ctx).Error(err, "list AITenants for router fan-out")
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(tenants.Items))
+	for _, t := range tenants.Items {
+		reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: t.Name}})
+	}
+	return reqs
+}
+
 func (r *Reconciler) tenantsUsingGroup(ctx context.Context, group string) []reconcile.Request {
 	if group == "" {
 		return nil

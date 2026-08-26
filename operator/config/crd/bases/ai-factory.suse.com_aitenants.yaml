@@ -96,23 +96,35 @@ spec:
                   properties:
                     engine:
                       default: upstream-vllm
-                      description: Engine selects SUSE-curated vLLM or upstream vLLM.
+                      description: Engine selects SUSE-curated vLLM, upstream vLLM,
+                        or CPU llama.cpp.
                       enum:
                       - suse-vllm
                       - upstream-vllm
+                      - llamacpp
                       type: string
                     engineVersion:
-                      description: EngineVersion is required when Engine=upstream-vllm.
+                      description: |-
+                        EngineVersion is required when Engine is a vLLM build; for llamacpp it
+                        is the optional image tag.
+                      type: string
+                    ggufRepo:
+                      description: |-
+                        GGUFRepo is the HuggingFace GGUF repository ("user/repo[:quant]")
+                        llama.cpp pulls with -hf. Required when Engine=llamacpp, must be empty
+                        otherwise. See TokenFactoryDeploymentSpec.GGUFRepo for why this is
+                        separate from ModelId.
                       type: string
                     gpuMemoryUtilization:
                       description: |-
                         GPUMemoryUtilization is the 0-1 fraction of GPU memory vLLM may use,
                         e.g. "0.9". A string, not a number, for the reason given on
-                        TokenFactoryDeploymentSpec.
+                        TokenFactoryDeploymentSpec. Ignored when Engine=llamacpp.
                       type: string
                     maxModelLen:
-                      description: MaxModelLen is the served context window, passed
-                        as --max-model-len.
+                      description: |-
+                        MaxModelLen is the served context window, passed as --max-model-len
+                        (vLLM) or --ctx-size (llama.cpp).
                       format: int32
                       minimum: 1
                       type: integer
@@ -122,9 +134,21 @@ spec:
                       minLength: 1
                       type: string
                     precision:
-                      description: Precision is the serving dtype (e.g. bf16), passed
-                        as --dtype.
+                      description: |-
+                        Precision is the serving dtype (e.g. bf16), passed as --dtype. Ignored
+                        when Engine=llamacpp — GGUF quantisation carries the precision.
                       type: string
+                    targetClusters:
+                      description: |-
+                        TargetClusters narrows this model to a subset of
+                        Placement.TargetClusters; empty means every cluster in the placement.
+                        A tenant mixing engines needs this — a GPU vLLM model and a CPU
+                        llama.cpp model belong on different clusters, and the placement alone
+                        cannot say which is which.
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
                   required:
                   - modelId
                   type: object
@@ -334,7 +358,15 @@ spec:
               endpointUrl:
                 description: |-
                   EndpointURL is the single OpenAI-compatible endpoint the tenant's API
-                  keys authenticate against.
+                  keys authenticate against, in in-cluster DNS. Always set; reachable only
+                  from workloads running in the cluster.
+                type: string
+              externalEndpointUrl:
+                description: |-
+                  ExternalEndpointURL is the same endpoint as reachable from outside the
+                  cluster. Empty when the router is not published and no public URL is
+                  configured, which is the default — an absent value means "there is no
+                  external address", not "it is unknown".
                 type: string
               models:
                 description: Models is the per-model rollup.
