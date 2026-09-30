@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  buildConfig, builderErrors, columnSummary, modelChoices, parseFilesetRef, previewDataset, DD_TEMPLATES,
+  buildConfig, builderErrors, columnSummary, modelChoices, previewDataset, DD_TEMPLATES,
   type BuilderForm,
 } from '../data-designer';
+import { parseFilesetRef } from '../files';
 import { helixFetch, type HelixInstance } from '../helix-client';
 import type { HelixProvider } from '../models';
 
@@ -66,8 +67,9 @@ describe('buildConfig', () => {
     expect(errs).toEqual(['a: add at least one value', 'a: duplicate name', 'a: a prompt is required', 'LLM columns need a model']);
   });
 
-  it('gives every template a valid config', () => {
-    for (const t of DD_TEMPLATES) expect(builderErrors({ model, temperature: 0.7, maxTokens: 256, columns: t.columns })).toEqual([]);
+  it('gives every template a valid config, except the blank one, which asks for a column', () => {
+    for (const t of DD_TEMPLATES.filter(x => x.id !== 'blank')) expect(builderErrors({ model, temperature: 0.7, maxTokens: 256, columns: t.columns })).toEqual([]);
+    expect(builderErrors({ model, temperature: 0.7, maxTokens: 256, columns: DD_TEMPLATES.find(x => x.id === 'blank')!.columns })).toEqual(['Add at least one column']);
   });
 });
 

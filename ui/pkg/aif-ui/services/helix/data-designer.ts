@@ -173,6 +173,12 @@ export function buildConfig(form: BuilderForm): DataDesignerConfig {
 
 export const DD_TEMPLATES: { id: string; label: string; description: string; columns: BuilderColumn[] }[] = [
   {
+    id:          'blank',
+    label:       'From scratch',
+    description: 'An empty dataset. Add your own columns.',
+    columns:     [],
+  },
+  {
     id:          'support-qa',
     label:       'Support Q&A',
     description: 'Customer-support questions per topic, each with an answer.',
@@ -243,28 +249,6 @@ export async function previewDataset(
 }
 
 // ── Results ─────────────────────────────────────────────────────────────────
-
-export interface FilesetLocation { workspace: string; fileset: string; path: string }
-
-/** `workspace/fileset#path` as used by job results and seed sources. */
-export function parseFilesetRef(ref: string): FilesetLocation | null {
-  const m = /^([^/#]+)\/([^/#]+)#(.*)$/.exec(ref || '');
-  return m ? { workspace: m[1], fileset: m[2], path: m[3].replace(/\/+$/, '') } : null;
-}
-
-function filesetPath(loc: Pick<FilesetLocation, 'workspace' | 'fileset'>, rest: string): string {
-  return `/apis/files/v2/workspaces/${ encodeURIComponent(loc.workspace) }/filesets/${ encodeURIComponent(loc.fileset) }${ rest }`;
-}
-
-export async function listResultFiles(inst: HelixInstance, loc: FilesetLocation): Promise<{ path: string; size?: number }[]> {
-  const res = await helixFetch<{ data: { path: string; size?: number }[] }>(inst, filesetPath(loc, `/files?path=${ encodeURIComponent(`${ loc.path }/`) }`));
-  return res.data || [];
-}
-
-export async function downloadFilesetFile(inst: HelixInstance, loc: Pick<FilesetLocation, 'workspace' | 'fileset'>, path: string): Promise<Blob> {
-  const res = await helixRawFetch(inst, filesetPath(loc, `/-/${ path.split('/').map(encodeURIComponent).join('/') }`), { headers: { Accept: '*/*' } });
-  return res.blob();
-}
 
 export function fetchAnalysis(inst: HelixInstance, workspace: string, job: string): Promise<DatasetAnalysis> {
   return helixFetch<DatasetAnalysis>(inst, `/apis/data-designer/v2/workspaces/${ encodeURIComponent(workspace) }/${ DD_COLLECTION }/${ encodeURIComponent(job) }/results/analysis/download`, { headers: { Accept: '*/*' } });

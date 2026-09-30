@@ -136,6 +136,18 @@ export default [
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_ANONYMIZER }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/anonymizer`,
+    component: () => import('./pages/helix/HelixAnonymizer.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_SAFE_SYNTHESIZER }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/safe-synthesizer`,
+    component: () => import('./pages/helix/HelixSafeSynthesizer.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_EVALUATIONS }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/evaluations`,
     component: () => import('./pages/helix/HelixEvaluations.vue'),

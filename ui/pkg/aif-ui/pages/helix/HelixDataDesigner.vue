@@ -11,11 +11,12 @@ import { SYSTEM_WORKSPACE } from '../../services/helix/guardrails';
 import type { EvalJobStatus, JobLogPage } from '../../services/helix/evaluations';
 import {
   dataDesignerJobs, deleteDataDesignerJob, modelChoices, buildConfig, builderErrors, previewDataset,
-  parseFilesetRef, listResultFiles, downloadFilesetFile, fetchAnalysis, columnSummary,
+  fetchAnalysis, columnSummary,
   COLUMN_KINDS, DD_TEMPLATES, PREVIEW_MAX_RECORDS,
   type DataDesignerJob, type DataDesignerConfig, type DatasetAnalysis, type BuilderColumn, type BuilderForm,
-  type ColumnKind, type ModelChoice, type JobResult, type FilesetLocation,
+  type ColumnKind, type ModelChoice, type JobResult,
 } from '../../services/helix/data-designer';
+import { parseFilesetRef, listResultFiles, downloadFilesetFile, type FilesetLocation } from '../../services/helix/files';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -140,7 +141,7 @@ async function openCreate() {
   await loadModels();
   // Default to the first model; small CPU models answer fastest
   form.value.model = models.value[0] || null;
-  applyTemplate(DD_TEMPLATES[0].id);
+  applyTemplate('support-qa');
 }
 
 function addColumn(kind: ColumnKind = 'category') {
@@ -570,6 +571,12 @@ onUnmounted(() => {
             </div>
 
             <template v-if="!yamlMode">
+              <div
+                v-if="!form.columns.length"
+                class="panel-empty"
+              >
+                No columns yet. Add one below; each column is a field in every generated record.
+              </div>
               <div
                 v-for="(c, i) in form.columns"
                 :key="i"
@@ -1098,6 +1105,11 @@ onUnmounted(() => {
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
+  // Rancher's global button style fixes the height and line-height, so the description overflowed the card
+  height: auto;
+  min-height: 0;
+  line-height: 1.4;
+  white-space: normal;
 
   &.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
   &:disabled { cursor: not-allowed; opacity: 0.6; }
