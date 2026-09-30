@@ -55,3 +55,24 @@ mirror and preserves both NVIDIA aliases instead of testing public team sources.
 Rancher to retry a saved repository download; it cannot grant registry permissions.
 After correcting credentials or mirror content, use Refresh and then Test again.
 Deploy the matching operator and extension versions to enable direct chart checks.
+
+## NVIDIA NeMo Helix Blueprint (preview)
+
+A bundled Blueprint, **NVIDIA NeMo Helix** 0.7.0, installs the Helix platform
+from the gated NGC repository `nvidia/nemo-helix` (ClusterRepo
+`nvidia-nemo-helix`), with the optional OpenShell gateway, which is off by
+default. It needs the NVIDIA credential. See
+[nemo-helix-prerequisites.md](../nemo-helix-prerequisites.md) for the manual
+prerequisites.
+
+Blueprint components gained three generic fields:
+
+- `defaultEnabled: false` marks a component as optional. The install wizard
+  starts with it unchecked.
+- `generatedSecrets` makes the operator generate a random value once and
+  create it as a Secret before the chart installs. The value is kept across
+  upgrades and reinstalls.
+- `vendor: none` turns off credential injection for a component.
+
+AI Factory also manages the anonymous ClusterRepos `volcano-sh` and `kyverno`,
+used by NeMo Helix multi-node GPU jobs. They have no air-gap mirror yet.

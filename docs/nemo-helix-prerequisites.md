@@ -13,11 +13,26 @@ AIF-specific steps are in
 
 ## Prototype approach
 
-The prototype supports **one Helix deployment per cluster**. Volcano, Kyverno
-and OpenSandbox are **optional components of the Helix Blueprint itself**. They
-are switched on per install through `AIWorkload.spec.componentValues[].enabled`,
-which the operator already supports. A disabled component gets no HelmOp, and
-disabling it later tears its HelmOp down.
+The prototype supports **one Helix deployment per cluster**. Optional
+components are part of the Helix Blueprint itself, marked
+`defaultEnabled: false`, and switched on per install through
+`AIWorkload.spec.componentValues[].enabled`. A disabled component gets no
+HelmOp, and disabling it later tears its HelmOp down.
+
+There are two Blueprints:
+
+- **Bundled `nvidia-nemo-helix` 0.7.0**
+  (`charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml`): Helix
+  from the gated NGC repository `nvidia/nemo-helix`, plus the OpenShell gateway
+  (default off). Bundled Blueprints may only use chart repositories that the
+  operator manages in air-gapped mode as well
+  (`TestBundledBlueprintChartReposAreSettingsManaged`). Volcano and Kyverno
+  have no mirror endpoint, and OpenSandbox has no public chart, so none of
+  the three is bundled.
+- **arm64 dev example**
+  (`examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml`): our arm64
+  build, plus Volcano, Kyverno, OpenSandbox and the OpenShell gateway, all
+  default off.
 
 This works because there is only one Helix per cluster. The same components are
 cluster-wide singletons: CRDs, admission webhooks and cluster-scoped
@@ -161,12 +176,18 @@ no functions defined except `lookup`, so any template that also calls
 `include` or `fail` fails to parse and is skipped. Helix's
 `api-env-secret-upgrade-check.yaml` is such a template. Its `lookup` then
 returns nothing during the dry run, and every upgrade fails with *generated API
-env Secret … is missing during upgrade*. The fix after the first install is
-to point Helix at the Secret its pre-install hook generated:
+env Secret … is missing during upgrade*. The operator now creates the key itself. The Helix component declares
+`generatedSecrets: [{name: nemo-helix-encryption-key, key: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY}]`,
+and its values set `secrets.defaultEncryptionKey.existingSecret` to that
+Secret. With `existingSecret` set, the chart renders neither the generator
+hook nor the upgrade check (verified with `helm template --is-upgrade` at
+commit `bbcf1aa`). See "Operator support" below.
+
+Installs from Blueprint 0.4.x or earlier used the hook. Their fix is to point
+Helix at the Secret the hook generated:
 `secrets.defaultEncryptionKey.existingSecret.name: nemo-helix-api-env` in
-`componentValues`. It cannot go into the Blueprint, because on a fresh install
-that Secret does not exist yet. For the product, the operator should create the
-key Secret itself and always pass `existingSecret`.
+`componentValues`. Switching such an install to `generatedSecrets` would
+change its key and make stored platform secrets unreadable.
 
 **Helix values that depend on these components**, all set through
 `componentValues`:
@@ -181,3 +202,46 @@ key Secret itself and always pass `existingSecret`.
 **Uninstall order** is the reverse of install: Helix first, then the
 components. Volcano leaves its admission Secret behind, and after a Fleet
 removal its CRDs too; remove them explicitly (see the install guide).
+
+## Operator support
+
+Blueprint fields added for Helix. They are generic, and any Blueprint can use
+them:
+
+- **`components[].defaultEnabled`** (default true). With `false`, the component
+  installs only when an AIWorkload override sets `enabled: true`. The
+  controller, the REST validator and the install wizard all resolve this
+  through one rule (`BlueprintComponent.EnabledFor`, and `isComponentEnabled`
+  in the UI).
+- **`components[].generatedSecrets[]`** (`name`, `key`, `bytes`, default 32).
+  The operator generates each value once with `crypto/rand`, stores it
+  base64-encoded, and creates the Secret in the component's namespace before
+  the chart installs.
+  - Values live in a master Secret, `aif-gen-<workload>`, in the AIWorkload's
+    namespace, owned by the AIWorkload. The same name and key in two
+    namespaces or two clusters get the same value.
+  - Existing copies are never overwritten.
+  - Local-cluster copies outlive the workload, on purpose. A reinstall seeds
+    the new master from the surviving copy, so it keeps the key that its
+    retained data was encrypted with (verified live).
+  - Downstream clusters get the copies through a Fleet Bundle per cluster and
+    namespace (`ai-gensecrets-…`), removed with the workload. Downstream
+    delivery is unit-tested only; there was no downstream cluster.
+- **`vendor: none`**. No credential injection at all. For charts that break
+  on the injected values: Kyverno reads `imagePullSecrets` as a map.
+
+ClusterRepos `volcano-sh` and `kyverno` are managed by the Settings controller,
+anonymous, and have no air-gap mirror yet.
+
+Known gaps:
+
+- NGC `nvidia/nemo-helix` 0.7.0 is not published yet (release notes date:
+  2026-10-06), so the bundled Blueprint has not been installed live. Its values
+  were rendered against the arm64 dev chart at the same commit.
+- Helix stays up with the `openshell` executor configured while the gateway is
+  off: the backend opens its gRPC channel lazily, so nothing dials the gateway
+  until a deployment selects that executor. This is verified in the code only,
+  not live.
+- The OpenSandbox wrapper chart still generates its API key with `lookup`,
+  so it has the same Fleet problem Helix had. It could move to
+  `generatedSecrets`: one name and key in two namespaces gets one value.

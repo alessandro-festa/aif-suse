@@ -1,0 +1,134 @@
+# arm64 dev variant of the bundled nvidia-nemo-helix Blueprint
+# (charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml), for the
+# Mac arm64 kind + Rancher loop. Differences from the bundled one:
+#   - chart and images from our arm64 build (build/nemo-helix-arm64/), which
+#     is private: kind-load the images, or add a ghcr pull Secret
+#   - vendor suse instead of nvidia, so no NGC key is needed (existingSecret "")
+#   - single-node storage (RWO, 20Gi) and smaller ClickHouse requests
+#   - Studio agents default to the openshell executor (docker_executor), so
+#     enable the openshell component with it
+#   - Volcano, Kyverno and OpenSandbox components (default off). They are not
+#     bundled: their repos have no air-gap mirror, and OpenSandbox's chart is
+#     only in a private registry
+#
+#   kubectl apply -f examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml
+#
+# Needs the ClusterRepos nemo-helix-arm64 (oci://ghcr.io/alessandro-festa/nemo-helix-arm64)
+# and nemo-helix-opensandbox (examples/nemo-helix/opensandbox/); volcano-sh,
+# kyverno and openshell are operator-managed.
+apiVersion: ai-factory.suse.com/v1alpha1
+kind: Blueprint
+metadata:
+  labels:
+    ai-factory.suse.com/blueprint-name: nemo-helix-dev
+    ai-factory.suse.com/blueprint-version: 0.5.0
+  name: nemo-helix-dev-0-5-0
+spec:
+  displayName: NVIDIA NeMo Helix (arm64 dev)
+  version: 0.5.0
+  description: >-
+    NeMo Helix control plane from the private arm64 dev build. Optional
+    components (default off): Volcano, Kyverno, OpenSandbox and the OpenShell
+    gateway. One Helix per cluster. The OpenShell gateway needs the Agent
+    Sandbox CRDs and controller (manual, see docs/nemo-helix-prerequisites.md).
+  source: Custom
+  components:
+  - chartName: nemo-helix
+    chartRepo: nemo-helix-arm64
+    chartVersion: 0.7.0-dev.bbcf1aa6
+    vendor: suse
+    targetNamespace: nemo-helix
+    generatedSecrets:
+    - name: nemo-helix-encryption-key
+      key: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY
+    values:
+      existingSecret: ""
+      secrets:
+        defaultEncryptionKey:
+          existingSecret:
+            name: nemo-helix-encryption-key
+            key: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY
+      ingress:
+        enabled: false
+      api:
+        image:
+          repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
+          # -aif1: patched overlay so Studio agents run in OpenShell
+          # (build/nemo-helix-arm64/BUILDING.md, "Patched overlay")
+          tag: 0.7.0-dev.bbcf1aa6-aif1
+      core:
+        image:
+          repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
+          tag: 0.7.0-dev.bbcf1aa6-aif1
+        storage:
+          size: 20Gi
+          accessModes:
+          - ReadWriteOnce
+      clickhouse:
+        resources:
+          requests:
+            cpu: 500m
+            memory: 2Gi
+      platformConfig:
+        platform:
+          image_registry: ghcr.io/alessandro-festa/nemo-helix-arm64
+        studio:
+          platform_base_url: http://localhost:18080
+        agents:
+          deployments:
+            docker_executor: openshell
+        deployments:
+          default_executor: local-k8s
+          executors:
+          - name: local-k8s
+            backend: k8s
+            config:
+              default_namespace: nemo-helix
+          - name: openshell
+            backend: openshell
+            config:
+              gateway_endpoint: http://openshell.openshell.svc.cluster.local:8080
+              platform_egress: null
+              serve_workdir: /sandbox
+      # Enabling the opensandbox component also needs these Helix values:
+      #   sandboxClusterCapable: true
+      #   opensandbox:
+      #     domain: opensandbox-server.opensandbox-system.svc.cluster.local
+      #     protocol: http
+      #     apiKeySecret: opensandbox-server-api-key
+      #     apiKeySecretKey: api-key
+  - chartName: volcano
+    chartRepo: volcano-sh
+    chartVersion: 1.9.0
+    targetNamespace: volcano-system
+    defaultEnabled: false
+    values:
+      custom:
+        enabled_admissions: /jobs/mutate,/jobs/validate,/podgroups/mutate,/queues/mutate,/queues/validate
+  - chartName: kyverno
+    chartRepo: kyverno
+    chartVersion: 3.8.2
+    targetNamespace: kyverno
+    defaultEnabled: false
+    vendor: none
+  - chartName: nemo-helix-opensandbox
+    chartRepo: nemo-helix-opensandbox
+    chartVersion: 0.1.0
+    targetNamespace: opensandbox-system
+    defaultEnabled: false
+    values:
+      global:
+        nemoHelixNamespace: nemo-helix
+      sandboxImagePullSecret: suse-ai-pull-combined
+  - chartName: helm-chart
+    chartRepo: openshell
+    chartVersion: 0.0.116
+    targetNamespace: openshell
+    releaseName: openshell
+    defaultEnabled: false
+    values:
+      server:
+        disableTls: true
+        telemetryEnabled: false
+        auth:
+          allowUnauthenticatedUsers: true

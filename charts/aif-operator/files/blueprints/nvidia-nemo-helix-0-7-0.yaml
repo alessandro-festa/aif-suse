@@ -1,0 +1,91 @@
+apiVersion: ai-factory.suse.com/v1alpha1
+kind: Blueprint
+metadata:
+  labels:
+    ai-factory.suse.com/blueprint-name: nvidia-nemo-helix
+    ai-factory.suse.com/blueprint-version: 0.7.0
+  name: nvidia-nemo-helix-0-7-0
+spec:
+  # NOTE: One NeMo Helix per cluster. The OpenShell gateway is cluster-wide,
+  # so every component pins its own namespace. The gateway defaults to off;
+  # turn it on per install with componentValues[].enabled. Manual prerequisites
+  # (storage, GPU Operator, Agent Sandbox CRDs for OpenShell) are in
+  # docs/nemo-helix-prerequisites.md.
+  #
+  # Volcano, Kyverno and OpenSandbox are not bundled: bundled Blueprints only
+  # use chart repos the operator manages in air-gapped mode too, and those have
+  # no mirror (OpenSandbox has no public chart yet). The arm64 dev example
+  # examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml carries them.
+  displayName: NVIDIA NeMo Helix
+  version: 0.7.0
+  description: >-
+    NVIDIA NeMo Helix platform: model providers, evaluator, guardrails, agents,
+    data designer, customization and Studio. Optional component: the OpenShell
+    gateway (agents in OpenShell sandboxes).
+  source: Nvidia
+  components:
+  - chartName: nemo-helix
+    chartRepo: nvidia-nemo-helix
+    chartVersion: 0.7.0
+    # The nvidiaInjector creates ngc-api (the chart's existingSecret default)
+    # and ngc-secret for the gated nvcr.io images.
+    vendor: nvidia
+    targetNamespace: nemo-helix
+    # The chart generates its encryption key in a pre-install hook and guards
+    # upgrades with a Helm lookup, which Fleet does not support: every upgrade
+    # through Fleet fails. The operator generates the key once instead.
+    generatedSecrets:
+    - name: nemo-helix-encryption-key
+      key: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY
+    values:
+      existingSecret: ngc-api
+      imagePullSecrets:
+      - name: ngc-secret
+      secrets:
+        defaultEncryptionKey:
+          existingSecret:
+            name: nemo-helix-encryption-key
+            key: NHX_SECRETS_DEFAULT_ENCRYPTION_KEY
+      # No ingress: the AI Factory UI reaches Helix through the Rancher service
+      # proxy. Helix auth stays off (chart default) until it is mapped to
+      # Rancher identities.
+      ingress:
+        enabled: false
+      # Chart default is a 200Gi ReadWriteMany volume. Single-node clusters
+      # without RWX storage override accessModes to [ReadWriteOnce].
+      core:
+        storage:
+          size: 200Gi
+          accessModes:
+          - ReadWriteMany
+      platformConfig:
+        deployments:
+          default_executor: local-k8s
+          executors:
+          - name: local-k8s
+            backend: k8s
+            config:
+              default_namespace: nemo-helix
+          # Used only when an agent deployment selects it; needs the openshell
+          # component (below) and the manual Agent Sandbox prerequisites.
+          - name: openshell
+            backend: openshell
+            config:
+              gateway_endpoint: http://openshell.openshell.svc.cluster.local:8080
+              platform_egress: null
+              serve_workdir: /sandbox
+  - chartName: helm-chart
+    chartRepo: openshell
+    chartVersion: 0.0.116
+    targetNamespace: openshell
+    releaseName: openshell
+    defaultEnabled: false
+    values:
+      # Plaintext and unauthenticated inside the cluster, as Helix's openshell
+      # executor expects. Restrict the API port with the NetworkPolicy in
+      # docs/nemo-helix-prerequisites-install.md.
+      server:
+        disableTls: true
+        telemetryEnabled: false
+        auth:
+          allowUnauthenticatedUsers: true
