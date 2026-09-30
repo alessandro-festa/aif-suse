@@ -1,0 +1,123 @@
+# Values for nemo-helix-opensandbox. Install into `opensandbox-system`.
+# The subchart values below follow NeMo Helix's example values
+# (k8s/helm/examples/opensandbox/opensandbox-{controller,server}.yaml).
+
+global:
+  # -- Namespace of the NeMo Helix release. Required. OpenSandbox creates sandbox
+  # pods there: they remount the Helix job PVC and resolve pull Secrets in that
+  # namespace, so it must be the Helix namespace, not opensandbox-system.
+  nemoHelixNamespace: ""
+
+apiKey:
+  # -- Secret holding the server API key. Created in this release's namespace
+  # (for the server) and in global.nemoHelixNamespace (for Helix job pods, which
+  # cannot reference a Secret across namespaces). Generated once, then kept.
+  secretName: opensandbox-server-api-key
+  key: api-key
+
+# -- Pull Secret, in the Helix namespace, that sandbox pods use. Helix's example
+# hard-codes `nvcrimagepullsecret`. AIF creates `ngc-secret` (nvidia vendor
+# profile) or `suse-ai-pull-combined` (suse vendor profile).
+sandboxImagePullSecret: ngc-secret
+
+opensandbox-controller:
+  controller:
+    replicaCount: 1
+    logLevel: info
+    image:
+      repository: docker.io/opensandbox/controller
+      tag: "v0.2.0"
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - {key: nvidia.com/gpu.present, operator: NotIn, values: ["true"]}
+    snapshot:
+      imageCommitterImage: "docker.io/opensandbox/image-committer:v0.1.1"
+      containerdSocketPath: ""
+      registry: ""
+      registryInsecure: false
+      snapshotPushSecret: ""
+      resumePullSecret: ""
+  crds:
+    install: true
+    keep: true
+  rbac:
+    create: true
+  serviceAccount:
+    create: true
+
+opensandbox-server:
+  fullnameOverride: opensandbox-server
+  server:
+    replicaCount: 1
+    image:
+      repository: docker.io/opensandbox/server
+      tag: "v0.2.1"
+    env:
+      - name: OPENSANDBOX_SERVER_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: opensandbox-server-api-key
+            key: api-key
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - {key: nvidia.com/gpu.present, operator: NotIn, values: ["true"]}
+    volumeMounts:
+      - name: batchsandbox-template
+        mountPath: /etc/opensandbox/batchsandbox-template.yaml
+        subPath: batchsandbox-template.yaml
+        readOnly: true
+    volumes:
+      - name: batchsandbox-template
+        configMap:
+          name: opensandbox-batchsandbox-template
+    gateway:
+      enabled: false
+  # Rendered with `tpl` (local patch to the vendored server chart, see README),
+  # so `namespace` follows global.nemoHelixNamespace.
+  configToml: |
+    [server]
+    host = "0.0.0.0"
+    port = 80
+    max_sandbox_timeout_seconds = 86400
+
+    [log]
+    level = "INFO"
+
+    [runtime]
+    type = "kubernetes"
+    execd_image = "docker.io/opensandbox/execd:v1.0.21"
+
+    [storage]
+    allowed_host_paths = []
+    volume_default_size = "1Gi"
+
+    [kubernetes]
+    kubeconfig_path = ""
+    namespace = "{{ .Values.global.nemoHelixNamespace }}"
+    informer_enabled = true
+    informer_resync_seconds = 300
+    informer_watch_timeout_seconds = 60
+    snapshot_create_timeout_seconds = 900
+    sandbox_create_timeout_seconds = 900
+    workload_provider = "batchsandbox"
+    image_pull_policy = "IfNotPresent"
+    batchsandbox_template_file = "/etc/opensandbox/batchsandbox-template.yaml"
+
+    [egress]
+    image = "docker.io/opensandbox/egress:v1.1.4"
+    mode = "dns+nft"
+    disable_ipv6 = false

@@ -1,0 +1,19 @@
+apiVersion: v2
+name: nemo-helix-opensandbox
+description: >-
+  OpenSandbox (controller + server) configured for NVIDIA NeMo Helix sandboxed
+  Gym/GRPO, plus the glue objects Helix needs. Prototype, one Helix per cluster.
+type: application
+version: 0.1.0
+# Upstream OpenSandbox release the vendored charts come from (tag helm/opensandbox/0.2.2).
+appVersion: "0.2.2"
+home: https://github.com/opensandbox-group/OpenSandbox
+sources:
+  - https://github.com/opensandbox-group/OpenSandbox/tree/helm/opensandbox/0.2.2/kubernetes/charts
+  - https://github.com/NVIDIA-NeMo/nemo-helix/tree/main/k8s/helm/examples/opensandbox
+# Vendored in charts/ (no repository): `helm dependency update` is never needed.
+dependencies:
+  - name: opensandbox-controller
+    version: 0.2.1
+  - name: opensandbox-server
+    version: 0.1.0

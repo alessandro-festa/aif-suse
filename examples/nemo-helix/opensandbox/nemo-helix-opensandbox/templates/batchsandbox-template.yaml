@@ -1,0 +1,63 @@
+{{- /*
+BatchSandbox template mounted by the OpenSandbox server. Copied from NeMo Helix
+k8s/helm/examples/opensandbox/batchsandbox-template.yaml (shared-kernel profile);
+the only change is the pull Secret name, which comes from .Values.sandboxImagePullSecret.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensandbox-batchsandbox-template
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: opensandbox
+    opensandbox.nvidia.com/isolation-class: shared-kernel
+data:
+  batchsandbox-template.yaml: |
+    metadata:
+      labels:
+        opensandbox.nvidia.com/isolation-class: shared-kernel
+        opensandbox.nvidia.com/runtime: shared-kernel
+    spec:
+      replicas: 1
+      template:
+        spec:
+          restartPolicy: Never
+          terminationGracePeriodSeconds: 30
+          # Sandbox pods are built from this template by the OpenSandbox server,
+          # not by the jobs controller, so neither jobs executor_defaults
+          # image_pull_secrets nor the chart's top-level imagePullSecrets apply.
+          # Set through .Values.sandboxImagePullSecret. The Secret must exist in the
+          # sandbox / job namespace (the Helix namespace).
+          imagePullSecrets:
+            - name: {{ .Values.sandboxImagePullSecret }}
+          # Prefer non-GPU / non-kata workers so H100 capacity stays for kata-qemu
+          # and GPU training. Soft preference only — still schedules if needed.
+          affinity:
+            nodeAffinity:
+              # Hard floor. These pods run untrusted environment code on a shared
+              # kernel, and `tolerations: [{operator: Exists}]` below tolerates every
+              # taint — including the control-plane NoSchedule taint. Without a
+              # required rule the soft preferences above collapse under capacity
+              # pressure and a sandbox can land on a control-plane node.
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: node-role.kubernetes.io/control-plane
+                        operator: DoesNotExist
+                      - key: node-role.kubernetes.io/master
+                        operator: DoesNotExist
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: katacontainers.io/kata-runtime
+                        operator: NotIn
+                        values: ["true"]
+                - weight: 80
+                  preference:
+                    matchExpressions:
+                      - key: nvidia.com/gpu.present
+                        operator: NotIn
+                        values: ["true"]
+          tolerations:
+            - operator: Exists
