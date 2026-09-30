@@ -105,6 +105,20 @@ both namespaces, and a templated `namespace`. In the product this glue belongs
 with the OpenSandbox catalog entry, or in the Helix enable flow for the
 per-namespace parts.
 
+**Helix upgrades through Fleet need the encryption-key Secret pinned.** Fleet
+(v0.16.2) runs a server-side dry run, where `lookup` can see the cluster, only
+when it detects a `lookup` call. It detects that by parsing each template with
+no functions defined except `lookup`, so any template that also calls
+`include` or `fail` fails to parse and is skipped. Helix's
+`api-env-secret-upgrade-check.yaml` is such a template. Its `lookup` then
+returns nothing during the dry run, and every upgrade fails with *generated API
+env Secret … is missing during upgrade*. The fix after the first install is
+to point Helix at the Secret its pre-install hook generated:
+`secrets.defaultEncryptionKey.existingSecret.name: nemo-helix-api-env` in
+`componentValues`. It cannot go into the Blueprint, because on a fresh install
+that Secret does not exist yet. For the product, the operator should create the
+key Secret itself and always pass `existingSecret`.
+
 **Helix values that depend on these components**, all set through
 `componentValues`:
 
