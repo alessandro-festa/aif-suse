@@ -130,6 +130,12 @@ export default [
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_DATA_DESIGNER }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/data-designer`,
+    component: () => import('./pages/helix/HelixDataDesigner.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_EVALUATIONS }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/evaluations`,
     component: () => import('./pages/helix/HelixEvaluations.vue'),

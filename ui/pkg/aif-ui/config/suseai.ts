@@ -62,6 +62,7 @@ export const PAGE_TYPES = {
   HELIX_OVERVIEW: 'helix-overview',
   HELIX_MODELS:   'helix-models',
   HELIX_PLAYGROUND: 'helix-playground',
+  HELIX_DATA_DESIGNER: 'helix-data-designer',
   HELIX_EVALUATIONS: 'helix-evaluations',
   HELIX_GUARDRAILS: 'helix-guardrails',
   HELIX_AGENTS: 'helix-agents',
@@ -142,6 +143,15 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.HELIX_DATA_DESIGNER,
+    label: 'Synthetic Data',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_DATA_DESIGNER }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.HELIX_EVALUATIONS,
     label: 'Evaluations',
     route: {
@@ -206,9 +216,10 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.SETTINGS]:   10,
   [PAGE_TYPES.ABOUT]:      5,
   // Within the NeMo Helix group
-  [PAGE_TYPES.HELIX_OVERVIEW]:      7,
-  [PAGE_TYPES.HELIX_MODELS]:        6,
-  [PAGE_TYPES.HELIX_PLAYGROUND]:    5,
+  [PAGE_TYPES.HELIX_OVERVIEW]:      8,
+  [PAGE_TYPES.HELIX_MODELS]:        7,
+  [PAGE_TYPES.HELIX_PLAYGROUND]:    6,
+  [PAGE_TYPES.HELIX_DATA_DESIGNER]: 5,
   [PAGE_TYPES.HELIX_EVALUATIONS]:   4,
   [PAGE_TYPES.HELIX_GUARDRAILS]:    3,
   [PAGE_TYPES.HELIX_AGENTS]:        2,
@@ -221,7 +232,7 @@ export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLU
 // Sidebar groups: pages listed under a collapsible heading. Group weights sort
 // with the top-level pages (NeMo Helix sits between Blueprints and Workloads).
 export const NAV_GROUPS: { label: string; weight: number; types: string[] }[] = [
-  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AGENTS, PAGE_TYPES.HELIX_OBSERVABILITY] },
+  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AGENTS, PAGE_TYPES.HELIX_OBSERVABILITY] },
 ];
 
 // === Export defaults ===

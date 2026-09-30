@@ -82,7 +82,8 @@ export async function helixRawFetch(inst: HelixInstance, path: string, init: Req
     const body = await res.json().catch(() => null);
     // FastAPI puts errors in `detail` (a string, or a validation list)
     const detail = body?.detail;
-    const msg = typeof detail === 'string' ? detail : (body?.message || res.statusText || `HTTP ${ res.status }`);
+    const list = Array.isArray(detail) ? detail.map((d: any) => [d?.loc?.slice(1).join('.'), d?.msg].filter(Boolean).join(': ')).join('; ') : '';
+    const msg = typeof detail === 'string' ? detail : (list || body?.message || res.statusText || `HTTP ${ res.status }`);
     throw new HelixError(msg, res.status);
   }
   return res;
