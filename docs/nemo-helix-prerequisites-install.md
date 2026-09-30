@@ -11,9 +11,10 @@ capability needs which component.
 | 1 | Volcano 1.9.0 | multi-node GPU jobs (`gpu_distributed`, `volcano_job` backend) | This page |
 | 2 | Kyverno 3.8.x | multi-node NCCL/EFA/RDMA injection (`multinodeNetworking.<provider>`) | This page |
 | 3 | OpenSandbox | sandboxed Gym / GRPO | Helix Blueprint component, or [examples/nemo-helix/opensandbox](../examples/nemo-helix/opensandbox/README.md) |
-| 4 | NeMo Helix | always | AIF Blueprint |
+| 4 | OpenShell gateway + Agent Sandbox | agents in OpenShell sandboxes (Helix `openshell` executor) | This page, plus the Helix Blueprint component |
+| 5 | NeMo Helix | always | AIF Blueprint |
 
-A CPU-only Helix needs none of steps 1–3.
+A CPU-only Helix needs none of steps 1–4.
 
 ## Before you start
 
@@ -236,8 +237,149 @@ The Helix namespace must exist first; the chart writes the API-key Secret
 there too. The matching Helix values and the chart's provenance are in its
 [README](../examples/nemo-helix/opensandbox/README.md).
 
-## 4. NeMo Helix
+## 4. OpenShell gateway + Agent Sandbox
 
-Install Helix through its Blueprint, with the values from steps 1–3 in
-`componentValues`. Uninstall in reverse order: Helix, OpenSandbox, Kyverno,
-then Volcano.
+Helix creates OpenShell sandboxes through the gateway's gRPC API. The gateway
+in turn creates `Sandbox` objects, which the Agent Sandbox controller turns
+into pods.
+
+### Install the Agent Sandbox controller
+
+This is cluster-wide, and needed once per cluster:
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.4/sandbox.yaml
+kubectl -n agent-sandbox-system rollout status deploy/agent-sandbox-controller
+kubectl get crd sandboxes.agents.x-k8s.io
+```
+
+### Install the gateway
+
+Enable the `openshell` component of the Helix dev Blueprint. It installs chart
+`helm-chart` 0.0.116 from the `openshell` repository as release `openshell`
+in namespace `openshell`, with these values:
+
+```yaml
+server:
+  disableTls: true                  # the Helix controller cannot mount mTLS client certs
+  telemetryEnabled: false
+  auth:
+    allowUnauthenticatedUsers: true
+```
+
+The release must be named `openshell`: the Helix executor below addresses
+the Service `openshell.openshell.svc.cluster.local`. Because the gateway is
+plaintext and unauthenticated, restrict its port to the Helix namespace and
+its own sandboxes:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openshell-gateway-ingress
+  namespace: openshell
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openshell
+      app.kubernetes.io/instance: openshell
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: <helix namespace>
+        - podSelector: {}
+      ports:
+        - port: 8080
+          protocol: TCP
+```
+
+### Let Studio chat reach sandboxes (dev only)
+
+Sandbox endpoints are `http://<ws>--<sandbox>--http.openshell.localhost:8080/`,
+and the gateway routes on the `Host` header. For the Helix API pod to reach
+them, add a CoreDNS rewrite. Back up the ConfigMap first:
+
+```bash
+kubectl -n kube-system get configmap coredns -o yaml > coredns-backup.yaml
+kubectl -n kube-system edit configmap coredns
+```
+
+Insert after the `ready` line of the Corefile:
+
+```
+    rewrite stop {
+       name regex (.+)\.openshell\.localhost\.$ openshell.openshell.svc.cluster.local.
+       answer auto
+    }
+```
+
+Then check from the Helix API pod:
+
+```bash
+kubectl -n <helix namespace> exec deploy/nemo-helix-api -- \
+  python -c 'import socket; print(socket.gethostbyname("x--y--http.openshell.localhost"))'
+# expected: the ClusterIP of svc/openshell in namespace openshell
+# (the image has no nslookup)
+```
+
+This rewrites DNS for the whole cluster. The product should use a real
+wildcard domain on the gateway instead.
+
+### Point inference at Helix
+
+Sandboxed agents call `https://inference.local/v1`. Register the Helix
+Inference Gateway as the gateway's inference provider as described in
+[nemo-helix-ollama-integration.md](nemo-helix-ollama-integration.md#5-use-it-from-openshell-agents-inferencelocal).
+
+### Helix values
+
+```yaml
+platformConfig:
+  deployments:
+    default_executor: local-k8s
+    executors:
+      - name: local-k8s
+        backend: k8s
+        config: {default_namespace: <helix namespace>}
+      - name: openshell
+        backend: openshell
+        config:
+          gateway_endpoint: http://openshell.openshell.svc.cluster.local:8080
+          platform_egress: null      # agents use inference.local, not the Helix API
+          serve_workdir: /sandbox    # gateway 0.0.116 runs sandboxes as uid 1000, HOME /sandbox
+  agents:
+    deployments:
+      docker_executor: openshell     # needs the -aif1 patched image (BUILDING.md)
+```
+
+Without the patched image, leave out `agents.deployments.docker_executor`.
+OpenShell deployments then work through the deployments API and CLI, but not
+from Studio's Agents page.
+
+### Verify
+
+In Studio, go to **Agents**, create an agent, and deploy it in **docker**
+mode. (**k8s** mode creates a plain Deployment in the Helix namespace, with no
+sandbox.) Then:
+
+```bash
+kubectl -n openshell get sandboxes.agents.x-k8s.io
+kubectl -n openshell get pods               # one pod per sandbox, next to the gateway
+```
+
+The deployment goes to READY in Studio, and its chat answers.
+
+### Uninstall
+
+Delete the agent deployments in Studio first, so their sandboxes go away.
+Then disable the `openshell` component, delete the NetworkPolicy, and
+restore CoreDNS from the backup. Remove the Agent Sandbox controller with
+`kubectl delete -f <the same sandbox.yaml URL>`.
+
+## 5. NeMo Helix
+
+Install Helix through its Blueprint, with the values from steps 1–4 in
+`componentValues`. Uninstall in reverse order: Helix, OpenShell, OpenSandbox,
+Kyverno, then Volcano.

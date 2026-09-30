@@ -44,7 +44,7 @@ catalog.
 | Kyverno | Multi-node NCCL/EFA/RDMA injection (`multinodeNetworking.<provider>`) | `kyverno` 3.8.x from `https://kyverno.github.io/kyverno/`. Helix's `values.yaml` cites 3.2.0 only as an example; 3.9+ deprecates the `kyverno.io/v1` ClusterPolicy that Helix ships | Cluster (admission webhooks) | yes | **Rancher Apps**, from the upstream repository added under Apps → Repositories. Not the *Nirmata Kyverno* Partners chart: that is Nirmata's commercial build | A general cluster policy engine that other teams often install already. Helix is one consumer, not the owner. Installing a second copy from AIF would collide with an existing one. |
 | OpenSandbox (controller + server) | Sandboxed GRPO and Evaluator Gym. OpenShell cannot replace it: Helix's `sandboxed_gym` only has an OpenSandbox backend | `opensandbox-controller` 0.2.1 and `opensandbox-server` 0.1.0 from `github.com/opensandbox-group/OpenSandbox`, tag `helm/opensandbox/0.2.2`, path `kubernetes/charts/`. Prototype: vendored in the wrapper chart `examples/nemo-helix/opensandbox/nemo-helix-opensandbox` | Controller: cluster (CRDs `batchsandboxes`, `pools`, `sandboxsnapshots`). Server: per Helix namespace | yes (`docker.io/opensandbox/*`) | **AI Factory Apps**, new `opensandbox` library. Rancher cannot index the upstream git repository (see notes), so the chart has to come from our own repository or OCI registry | AI-specific: it only serves RL and Gym sandboxes. The controller is a singleton; the server is configured per Helix namespace (see below). |
 | Kata Containers | Kernel-isolated OpenSandbox pods (optional) | `kata-deploy` from NGC (Helix docs use 4.0.0) | Cluster (RuntimeClass, node DaemonSet) | depends on `/dev/kvm` | **AI Factory Apps, `nvidia` library** (already listed: `kata-deploy`) | Already in the AIF catalog. Needs node preparation, so it stays a guided step. |
-| OpenShell gateway + workspace | Agents deployed with the `openshell` backend, and Agent Hardener war-games | Existing AIF Blueprints `openshell-gateway` / `openshell-workspace` | Namespace (the agent-sandbox CRDs are cluster-wide) | yes (SLE BCI 16 images) | **AI Factory Apps, `openshell` library** (already listed), used through the existing Blueprints | Already an AIF feature. Helix only needs an executor pointed at the gateway. |
+| OpenShell gateway + Agent Sandbox | Agents deployed with the `openshell` backend, including Studio agents (with the dev patch, see notes). Agent Hardener war-games cannot run in-cluster at this commit (see notes) | Gateway: `helm-chart` 0.0.116 from the `openshell` repository, as a component of the Helix Blueprint (release `openshell`, namespace `openshell`). Agent Sandbox `sandbox.yaml` v1.0.4 from `kubernetes-sigs/agent-sandbox` | Gateway: namespace. Agent Sandbox: cluster (CRD `sandboxes.agents.x-k8s.io`, controller) | yes | **AI Factory Apps, `openshell` library** (already listed) | Already an AIF feature. Helix only needs an executor pointed at the gateway. |
 | Ingress / Gateway | Not needed: the UI reaches Helix through the Rancher service proxy | n/a | Cluster | n/a | **Rancher** | Only for CLI or SDK access from outside the cluster. |
 
 ## Notes for implementers
@@ -74,6 +74,55 @@ It packages to about 31 KB, far below the 1 MiB Fleet Bundle limit.
 has only the `opensandbox`, `memory` (dev/test, no isolation) and `archive`
 backends. Job pods call the server through the OpenSandbox SDK. Using OpenShell
 would need upstream Helix changes.
+
+**The OpenShell gateway runs in plaintext, without authentication.** Helix's
+deployments controller runs in the core-controller pod. The chart has no way
+to mount client certificates there, so mTLS is not possible. The prototype sets
+`server.disableTls: true` and `server.auth.allowUnauthenticatedUsers: true`. A
+NetworkPolicy limits the gateway port to the Helix namespace and the gateway's
+own sandboxes (see the install guide). For the product, Helix needs
+certificate mounts on the controller, or the gateway needs a token mode.
+
+**The gateway's sandbox user differs from the one Helix expects.** Gateway
+0.0.116 runs the sandbox process as `sandbox`, uid 1000, with HOME
+`/sandbox`. The Helix client (0.0.99) builds agent images in which `sandbox`
+is uid 999 with home `/home/sandbox`. Helix's default `serve_workdir` is
+`/home/sandbox`, which uid 1000 cannot enter. The agent's serve process then
+never starts, and the deployment fails with *Serve process exited*. Set
+`serve_workdir: /sandbox` on the `openshell` executor.
+
+**Studio deploys to OpenShell only with a patch.** Studio's Agents page offers
+the `subprocess`, `docker` and `k8s` modes, and the agents plugin requires the
+executor's backend to equal the mode. `k8s` mode creates a plain Deployment with
+no sandbox. The dev image carries a patch that lets `docker` mode run on an
+`openshell` executor
+([build/nemo-helix-arm64/BUILDING.md](../build/nemo-helix-arm64/BUILDING.md)).
+It is enabled with `platformConfig.agents.deployments.docker_executor:
+openshell`. The product needs this change upstream.
+
+**Studio chat needs the gateway's sandbox hostnames to resolve in-cluster.**
+The gateway publishes each sandbox as
+`http://<ws>--<sandbox>--http.openshell.localhost:8080/` and routes on the
+`Host` header. The Helix API pod proxies Studio chat to that URL. Inside a
+pod, `*.localhost` resolves to 127.0.0.1, so chat fails with 404. The
+prototype adds a CoreDNS rewrite that maps the names to the gateway Service
+(see the install guide). For the product, give the gateway a real wildcard
+domain (`pkiInitJob.serverDnsNames`, which becomes the gateway's
+`server_sans`) with matching DNS.
+
+**Agent logs are not shown for container agents.** Helix's agent-logs
+endpoint only reads local logs of `subprocess` deployments. Studio shows *has
+not produced any log output yet* for OpenShell agents. The serve log is in the
+sandbox at `/tmp/nemo-serve.log`.
+
+**Agent Hardener cannot run in-cluster at this commit.** Its plugin
+(`nemo-agent-hardener-plugin`) is not installed in the `nhx-api` image. It
+only drives the external `agent-hardener` CLI and a garak environment, and
+that CLI is published on a private NVIDIA index only, not on PyPI. The
+war-game job uses the `subprocess` executor on a host that has Docker and the
+OpenShell CLI installed. Upstream marks a container executor as future work.
+Studio's Agent Hardener page therefore stays absent. Revisit when upstream
+ships the package and the containerised job.
 
 **Kyverno cannot be an AIF Blueprint component today.** AIF's pull-secret
 injector adds a top-level `imagePullSecrets` list, and the Kyverno chart reads
@@ -126,6 +175,8 @@ key Secret itself and always pass `existingSecret`.
 - `multinodeNetworking.<provider>`
 - `sandboxClusterCapable` and `opensandbox.{domain,protocol,apiKeySecret}`
 - `core.storage.{storageClass,accessModes,size}`
+- `platformConfig.deployments.executors` (the `openshell` executor) and
+  `platformConfig.agents.deployments.docker_executor`
 
 **Uninstall order** is the reverse of install: Helix first, then the
 components. Volcano leaves its admission Secret behind, and after a Fleet
