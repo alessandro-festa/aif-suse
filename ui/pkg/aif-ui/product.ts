@@ -25,7 +25,9 @@ let removeCrtbWatch:  (() => void) | null = null;
 export function init($plugin: IPlugin, store: RancherStore) {
   store.registerModule?.(PRODUCT, suseaiStore);
 
-  const { product, virtualType, basicType, weightType, weightGroup } = $plugin.DSL(store, PRODUCT);
+  const {
+    product, virtualType, basicType, weightType, weightGroup, labelGroup
+  } = $plugin.DSL(store, PRODUCT);
 
   product({
     icon:              'suseai',
@@ -99,8 +101,15 @@ export function init($plugin: IPlugin, store: RancherStore) {
   basicType(BASIC_TYPES);
 
   NAV_GROUPS.forEach((g) => {
-    basicType(g.types, g.label);
-    weightGroup(g.label, g.weight, true);
+    // Weight and label are keyed by the innermost group name. A parent created
+    // through a child's `Parent::child` name is weighed from the non-basic
+    // table, so set both.
+    const id = g.name.split('::').pop() as string;
+
+    basicType(g.types, g.name);
+    weightGroup(id, g.weight, true);
+    weightGroup(id, g.weight, false);
+    if (g.label !== id) labelGroup(id, g.label);
   });
 
   // Prefetch local-namespace CRTBs for users who have CRTB schema access, so

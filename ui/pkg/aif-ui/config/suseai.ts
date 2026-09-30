@@ -235,26 +235,39 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.WORKLOADS]:  20,
   [PAGE_TYPES.SETTINGS]:   10,
   [PAGE_TYPES.ABOUT]:      5,
-  // Within the NeMo Helix group
-  [PAGE_TYPES.HELIX_OVERVIEW]:         10,
-  [PAGE_TYPES.HELIX_MODELS]:           9,
-  [PAGE_TYPES.HELIX_PLAYGROUND]:       8,
-  [PAGE_TYPES.HELIX_DATA_DESIGNER]:    7,
-  [PAGE_TYPES.HELIX_ANONYMIZER]:       6,
-  [PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]: 5,
-  [PAGE_TYPES.HELIX_EVALUATIONS]:      4,
-  [PAGE_TYPES.HELIX_GUARDRAILS]:       3,
-  [PAGE_TYPES.HELIX_AGENTS]:           2,
+  // Within the NeMo Helix group and its sub-groups
+  [PAGE_TYPES.HELIX_OVERVIEW]:         100,
+  [PAGE_TYPES.HELIX_MODELS]:           5,
+  [PAGE_TYPES.HELIX_PLAYGROUND]:       4,
+  [PAGE_TYPES.HELIX_EVALUATIONS]:      3,
+  [PAGE_TYPES.HELIX_GUARDRAILS]:       2,
   [PAGE_TYPES.HELIX_OBSERVABILITY]:    1,
+  [PAGE_TYPES.HELIX_DATA_DESIGNER]:    3,
+  [PAGE_TYPES.HELIX_ANONYMIZER]:       2,
+  [PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]: 1,
+  [PAGE_TYPES.HELIX_AGENTS]:           1,
 };
 
 // === Basic Types Configuration ===
 export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLUEPRINTS, PAGE_TYPES.WORKLOADS, PAGE_TYPES.SETTINGS, PAGE_TYPES.ABOUT];
 
 // Sidebar groups: pages listed under a collapsible heading. Group weights sort
-// with the top-level pages (NeMo Helix sits between Blueprints and Workloads).
-export const NAV_GROUPS: { label: string; weight: number; types: string[] }[] = [
-  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_ANONYMIZER, PAGE_TYPES.HELIX_SAFE_SYNTHESIZER, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AGENTS, PAGE_TYPES.HELIX_OBSERVABILITY] },
+// with the pages beside them (NeMo Helix sits between Blueprints and Workloads).
+// A `Parent::child` name nests one level (Rancher supports one); `name` is the
+// group's unique id and `label` what the sidebar shows.
+export const NAV_GROUPS: { name: string; label: string; weight: number; types: string[] }[] = [
+  {
+    name: 'NeMo Helix', label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW]
+  },
+  {
+    name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_OBSERVABILITY]
+  },
+  {
+    name: 'NeMo Helix::helix-data', label: 'Data', weight: 80, types: [PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_ANONYMIZER, PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]
+  },
+  {
+    name: 'NeMo Helix::helix-agents', label: 'Agents', weight: 70, types: [PAGE_TYPES.HELIX_AGENTS]
+  },
 ];
 
 // === Export defaults ===
