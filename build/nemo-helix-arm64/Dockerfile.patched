@@ -1,0 +1,7 @@
+# Dev-only overlay: applies patches/ to the pinned nhx-api image without a full
+# rebuild. Build context is the pinned upstream checkout with the patches applied.
+ARG BASE=ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6
+FROM ${BASE}
+# 0001: agents docker mode may run on an openshell executor (Studio -> OpenShell).
+COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/deployments_backend.py

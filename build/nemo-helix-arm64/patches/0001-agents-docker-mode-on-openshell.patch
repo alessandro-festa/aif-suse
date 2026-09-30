@@ -1,0 +1,42 @@
+diff --git a/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py b/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
+index 512a969..a54d889 100644
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
+@@ -375,6 +375,16 @@ def _executor_entry(name: str | None) -> ExecutorConfigEntry | None:
+     return next((entry for entry in DeploymentsConfig.get().executors if entry.name == name), None)
+ 
+ 
++# AIF dev patch: an openshell executor runs the same image-based container as docker
++# mode (config delivered via config_files, readiness probed in-sandbox), so docker
++# mode may target it. Lets Studio deploy agents into OpenShell sandboxes.
++_MODE_COMPATIBLE_BACKENDS: dict[str, frozenset[str]] = {"docker": frozenset({"docker", "openshell"})}
++
++
++def _backend_serves_mode(backend: str, mode: DeploymentMode) -> bool:
++    return backend == mode or backend in _MODE_COMPATIBLE_BACKENDS.get(mode, frozenset())
++
++
+ def require_executor_matches_mode(executor: str | None, mode: DeploymentMode) -> None:
+     """Refuse a container mode that would run somewhere other than it names.
+ 
+@@ -385,7 +395,7 @@ def require_executor_matches_mode(executor: str | None, mode: DeploymentMode) ->
+     the mismatch is checkable here rather than discoverable by counting pods.
+     """
+     backend = executor_backend(executor)
+-    if backend is None or backend == mode:
++    if backend is None or _backend_serves_mode(backend, mode):
+         return
+     raise _backend_mismatch(executor, backend, mode)
+ 
+@@ -415,9 +425,9 @@ def require_deployment_mode_available(config: DeploymentsRunnerConfig, mode: Dep
+             f"deployment_mode {mode!r} has no executor. Set 'agents.deployments.{mode}_executor' or "
+             "'agents.deployments.default_executor'."
+         )
+-    if entry.backend != mode:
++    if not _backend_serves_mode(entry.backend, mode):
+         raise _backend_mismatch(entry.name, entry.backend, mode)
+-    if mode == "docker":
++    if entry.backend == "docker":
+         try:
+             docker_host = DockerExecutorConfig.model_validate(entry.config).docker_host
+         except ValidationError as exc:
