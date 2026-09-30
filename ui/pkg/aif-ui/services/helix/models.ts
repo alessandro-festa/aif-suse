@@ -124,9 +124,25 @@ export function toEntityName(s: string): string {
  * the body's `model` is ignored. Calls onDelta per content chunk and resolves
  * with the usage when the server reports it.
  */
-export async function streamChat(
+export function streamChat(
   inst: HelixInstance,
   workspace: string,
+  model: string,
+  messages: ChatMessage[],
+  opts: ChatOptions,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<ChatUsage | null> {
+  return streamChatAt(inst, `${ gatewayPath(workspace) }/model/${ encodeURIComponent(model) }/-/v1/chat/completions`, model, messages, opts, onDelta, signal);
+}
+
+/**
+ * Chat completion against any OpenAI-compatible Helix route. Asks for a
+ * stream, but also takes a plain JSON reply (agents may not stream).
+ */
+export async function streamChatAt(
+  inst: HelixInstance,
+  path: string,
   model: string,
   messages: ChatMessage[],
   opts: ChatOptions,
@@ -139,9 +155,15 @@ export async function streamChat(
   if (opts.temperature !== undefined) body.temperature = opts.temperature;
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
 
-  const res = await helixRawFetch(inst, `${ gatewayPath(workspace) }/model/${ encodeURIComponent(model) }/-/v1/chat/completions`, {
-    method: 'POST', body: JSON.stringify(body), signal, headers: { Accept: 'text/event-stream' },
+  const res = await helixRawFetch(inst, path, {
+    method: 'POST', body: JSON.stringify(body), signal, headers: { Accept: 'text/event-stream, application/json' },
   });
+  if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
+    const reply = await res.json();
+    const text = reply.choices?.[0]?.message?.content;
+    if (text) onDelta(text);
+    return reply.usage || null;
+  }
   let usage: ChatUsage | null = null;
   await readSse(res, (ev) => {
     const chunk = JSON.parse(ev.data);

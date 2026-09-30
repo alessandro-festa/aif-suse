@@ -141,6 +141,18 @@ export default [
     component: () => import('./pages/helix/HelixGuardrails.vue'),
     meta:      { product: PRODUCT, category: 'helix' }
   },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AGENTS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/agents`,
+    component: () => import('./pages/helix/HelixAgents.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_OBSERVABILITY }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/observability`,
+    component: () => import('./pages/helix/HelixObservability.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
 
   // About page
   {

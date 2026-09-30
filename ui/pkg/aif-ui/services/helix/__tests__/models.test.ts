@@ -15,7 +15,7 @@ function streamOf(chunks: string[]): Response {
   const body = new ReadableStream({
     start(c) { chunks.forEach(ch => c.enqueue(enc.encode(ch))); c.close(); },
   });
-  return new Response(body);
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
 function wl(name: string, components: { componentName: string; clusterId: string; releaseName?: string }[]): AIWorkload {

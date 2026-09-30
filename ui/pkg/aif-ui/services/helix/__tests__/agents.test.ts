@@ -1,0 +1,79 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { chatWithDeployment, followDeploymentLogs, isSettledDeployment, natSummary } from '../agents';
+import { listTraces, spanTree, type Span } from '../intake';
+import type { HelixInstance } from '../helix-client';
+
+const inst: HelixInstance = {
+  workloadName: 'h', workloadNamespace: 'h-system', displayName: 'h', blueprintName: 'b', blueprintVersion: '1',
+  phase: 'Running', clusterId: 'local', namespace: 'nemo-helix', releaseName: 'nemo-helix', service: 'nemo-helix-api', port: 8080,
+};
+const BASE = '/k8s/clusters/local/api/v1/namespaces/nemo-helix/services/http:nemo-helix-api:8080/proxy';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('agent deployments', () => {
+  it('treats pending and starting as in flight', () => {
+    expect(isSettledDeployment('starting')).toBe(false);
+    expect(isSettledDeployment('pending')).toBe(false);
+    expect(isSettledDeployment('running')).toBe(true);
+    expect(isSettledDeployment('failed')).toBe(true);
+  });
+
+  it('chats through the deployment route and accepts a JSON reply', async() => {
+    const fetchMock = vi.fn(async() => new Response(JSON.stringify({ choices: [{ message: { content: 'It is noon.' } }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }), { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const out: string[] = [];
+    const usage = await chatWithDeployment(inst, 'default', 'react-os', [{ role: 'user', content: 'time?' }], {}, d => out.push(d));
+    expect(out).toEqual(['It is noon.']);
+    expect(usage?.total_tokens).toBe(3);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(`${ BASE }/apis/agents/v2/workspaces/default/deployments/react-os/-/v1/chat/completions`);
+  });
+
+  it('resumes the log stream from the tail offset', async() => {
+    const enc = new TextEncoder();
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode('id: 7\ndata: {"message":"hello"}\n\n: keepalive\n\ndata: nope\n\n'));
+        c.close();
+      },
+    });
+    const fetchMock = vi.fn(async() => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const lines: string[] = [];
+    await followDeploymentLogs(inst, 'default', 'react-os', 6, l => lines.push(l.message), new AbortController().signal);
+    expect(lines).toEqual(['hello']);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
+    expect(url).toBe(`${ BASE }/apis/agents/v2/workspaces/default/deployments/react-os/logs/stream`);
+    expect(init.headers['Last-Event-ID']).toBe('6');
+  });
+
+  it('summarises a NAT workflow', () => {
+    expect(natSummary({
+      workflow: { _type: 'react_agent' }, functions: { wiki: {}, clock: {} }, llms: { llm: { model_name: 'default/qwen' } },
+    })).toEqual({ workflow: 'react_agent', tools: ['wiki', 'clock'], models: ['default/qwen'] });
+    expect(natSummary(undefined)).toEqual({ workflow: undefined, tools: [], models: [] });
+  });
+});
+
+describe('listTraces', () => {
+  it('sends the list query and the trace mode', async() => {
+    const fetchMock = vi.fn(async() => new Response(JSON.stringify({ data: [], pagination: {} })));
+    vi.stubGlobal('fetch', fetchMock);
+    await listTraces(inst, 'default', { page: 2, pageSize: 25, filter: { agent_name: 'a' } });
+    const url = decodeURIComponent(String((fetchMock.mock.calls[0] as unknown[])[0]));
+    expect(url).toBe(`${ BASE }/apis/intake/v2/workspaces/default/traces?page=2&page_size=25&filter[agent_name]=a&mode=preview`);
+  });
+});
+
+describe('spanTree', () => {
+  it('orders parents before children and siblings by start', () => {
+    const spans: Span[] = [
+      { span_id: 'c2', parent_span_id: 'r', started_at: '2026-01-01T00:00:03Z' },
+      { span_id: 'r', started_at: '2026-01-01T00:00:00Z' },
+      { span_id: 'c1', parent_span_id: 'r', started_at: '2026-01-01T00:00:01Z' },
+      { span_id: 'g', parent_span_id: 'c1', started_at: '2026-01-01T00:00:02Z' },
+      { span_id: 'orphan', parent_span_id: 'missing', started_at: '2026-01-01T00:00:05Z' },
+    ];
+    expect(spanTree(spans).map(n => `${ n.span.span_id }:${ n.depth }`)).toEqual(['r:0', 'c1:1', 'g:2', 'c2:1', 'orphan:0']);
+  });
+});

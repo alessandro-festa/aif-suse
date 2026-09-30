@@ -64,6 +64,8 @@ export const PAGE_TYPES = {
   HELIX_PLAYGROUND: 'helix-playground',
   HELIX_EVALUATIONS: 'helix-evaluations',
   HELIX_GUARDRAILS: 'helix-guardrails',
+  HELIX_AGENTS: 'helix-agents',
+  HELIX_OBSERVABILITY: 'helix-observability',
   SETTINGS:     'settings',
   ABOUT:        'about',
 } as const;
@@ -158,6 +160,24 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.HELIX_AGENTS,
+    label: 'Agents',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AGENTS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_OBSERVABILITY,
+    label: 'Observability',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_OBSERVABILITY }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.SETTINGS,
     label: 'Settings',
     route: {
@@ -186,11 +206,13 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.SETTINGS]:   10,
   [PAGE_TYPES.ABOUT]:      5,
   // Within the NeMo Helix group
-  [PAGE_TYPES.HELIX_OVERVIEW]:    5,
-  [PAGE_TYPES.HELIX_MODELS]:      4,
-  [PAGE_TYPES.HELIX_PLAYGROUND]:  3,
-  [PAGE_TYPES.HELIX_EVALUATIONS]: 2,
-  [PAGE_TYPES.HELIX_GUARDRAILS]:  1,
+  [PAGE_TYPES.HELIX_OVERVIEW]:      7,
+  [PAGE_TYPES.HELIX_MODELS]:        6,
+  [PAGE_TYPES.HELIX_PLAYGROUND]:    5,
+  [PAGE_TYPES.HELIX_EVALUATIONS]:   4,
+  [PAGE_TYPES.HELIX_GUARDRAILS]:    3,
+  [PAGE_TYPES.HELIX_AGENTS]:        2,
+  [PAGE_TYPES.HELIX_OBSERVABILITY]: 1,
 };
 
 // === Basic Types Configuration ===
@@ -199,7 +221,7 @@ export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLU
 // Sidebar groups: pages listed under a collapsible heading. Group weights sort
 // with the top-level pages (NeMo Helix sits between Blueprints and Workloads).
 export const NAV_GROUPS: { label: string; weight: number; types: string[] }[] = [
-  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS] },
+  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AGENTS, PAGE_TYPES.HELIX_OBSERVABILITY] },
 ];
 
 // === Export defaults ===
