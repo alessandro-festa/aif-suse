@@ -110,6 +110,14 @@ export default [
     meta:      { product: PRODUCT, category: 'workloads' }
   },
 
+  // NeMo Helix
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_OVERVIEW }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/overview`,
+    component: () => import('./pages/helix/HelixOverview.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+
   // About page
   {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.ABOUT }`,

@@ -7,6 +7,7 @@ import {
   VIRTUAL_TYPES,
   BASIC_TYPES,
   NAV_WEIGHTS,
+  NAV_GROUPS,
   PAGE_TYPES
 } from './config/suseai';
 import type { RancherStore } from './types/rancher-types';
@@ -24,7 +25,7 @@ let removeCrtbWatch:  (() => void) | null = null;
 export function init($plugin: IPlugin, store: RancherStore) {
   store.registerModule?.(PRODUCT, suseaiStore);
 
-  const { product, virtualType, basicType, weightType } = $plugin.DSL(store, PRODUCT);
+  const { product, virtualType, basicType, weightType, weightGroup } = $plugin.DSL(store, PRODUCT);
 
   product({
     icon:              'suseai',
@@ -96,6 +97,11 @@ export function init($plugin: IPlugin, store: RancherStore) {
   });
 
   basicType(BASIC_TYPES);
+
+  NAV_GROUPS.forEach((g) => {
+    basicType(g.types, g.label);
+    weightGroup(g.label, g.weight, true);
+  });
 
   // Prefetch local-namespace CRTBs for users who have CRTB schema access, so
   // the first navigation hits the Vuex cache rather than blocking on a network
