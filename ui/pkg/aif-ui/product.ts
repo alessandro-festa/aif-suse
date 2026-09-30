@@ -90,8 +90,12 @@ export function init($plugin: IPlugin, store: RancherStore) {
     );
   }
 
+  // Rancher looks weightType() up by label, so pages sharing a label (the two
+  // Overviews) would share a weight; give each page its own.
   VIRTUAL_TYPES.forEach(vType => {
-    virtualType({ name: vType.name, label: vType.label, route: vType.route });
+    virtualType({
+      name: vType.name, label: vType.label, route: vType.route, weight: NAV_WEIGHTS[vType.name]
+    });
   });
 
   Object.entries(NAV_WEIGHTS).forEach(([type, weight]) => {

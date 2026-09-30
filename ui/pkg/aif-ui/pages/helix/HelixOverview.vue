@@ -103,7 +103,7 @@ async function loadInstanceDetails() {
   facts.value = cf.status === 'fulfilled' ? cf.value : null;
 }
 
-watch(() => (selected.value ? helixInstanceKey(selected.value) : ''), loadInstanceDetails);
+watch(() => (selected.value ? helixInstanceKey(selected.value) : ''), loadInstanceDetails, { immediate: true });
 
 function clusterLabel(id: string): string {
   return clusters.value.find(c => c.id === id)?.name || id;
