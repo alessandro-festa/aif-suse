@@ -57,9 +57,15 @@ helm install nemo-helix oci://ghcr.io/alessandro-festa/nemo-helix-arm64/nemo-hel
 
 The Secret must exist in every namespace where Helix pods or job pods run;
 by default that is only the release namespace. When Helix is installed
-through an AIF Blueprint (Phase 1), Fleet needs the same credentials for the
-chart. Pass them through a ClusterRepo auth Secret and keep the pull Secret
-in the target namespace.
+through an AIF Blueprint, Fleet needs the same credentials for the chart.
+Pass them through a ClusterRepo auth Secret (`kubernetes.io/basic-auth` in
+`cattle-system`, referenced by `spec.clientSecret`) and keep the pull Secret
+in the target namespace. The ClusterRepo `url` must be the chart path,
+`oci://ghcr.io/alessandro-festa/nemo-helix-arm64/nemo-helix`: ghcr cannot
+list the org path, so Rancher never indexes it. Get the URL right the first
+time. Rancher keeps the retry backoff of a failed repo per name, even
+across delete and recreate, so a fixed repo under the same name can stay
+unindexed for hours.
 
 Build time on a 10-CPU Rancher Desktop VM: about 5 minutes, native arm64
 with no QEMU. `nhx-api` is about 2.5 GB and `nhx-tasks` about 2.9 GB.
