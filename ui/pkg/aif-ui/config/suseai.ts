@@ -62,6 +62,8 @@ export const PAGE_TYPES = {
   HELIX_OVERVIEW: 'helix-overview',
   HELIX_MODELS:   'helix-models',
   HELIX_PLAYGROUND: 'helix-playground',
+  HELIX_EVALUATIONS: 'helix-evaluations',
+  HELIX_GUARDRAILS: 'helix-guardrails',
   SETTINGS:     'settings',
   ABOUT:        'about',
 } as const;
@@ -138,6 +140,24 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.HELIX_EVALUATIONS,
+    label: 'Evaluations',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_EVALUATIONS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_GUARDRAILS,
+    label: 'Guardrails',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_GUARDRAILS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.SETTINGS,
     label: 'Settings',
     route: {
@@ -166,9 +186,11 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.SETTINGS]:   10,
   [PAGE_TYPES.ABOUT]:      5,
   // Within the NeMo Helix group
-  [PAGE_TYPES.HELIX_OVERVIEW]:   3,
-  [PAGE_TYPES.HELIX_MODELS]:     2,
-  [PAGE_TYPES.HELIX_PLAYGROUND]: 1,
+  [PAGE_TYPES.HELIX_OVERVIEW]:    5,
+  [PAGE_TYPES.HELIX_MODELS]:      4,
+  [PAGE_TYPES.HELIX_PLAYGROUND]:  3,
+  [PAGE_TYPES.HELIX_EVALUATIONS]: 2,
+  [PAGE_TYPES.HELIX_GUARDRAILS]:  1,
 };
 
 // === Basic Types Configuration ===
@@ -177,7 +199,7 @@ export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLU
 // Sidebar groups: pages listed under a collapsible heading. Group weights sort
 // with the top-level pages (NeMo Helix sits between Blueprints and Workloads).
 export const NAV_GROUPS: { label: string; weight: number; types: string[] }[] = [
-  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND] },
+  { label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS] },
 ];
 
 // === Export defaults ===

@@ -129,6 +129,18 @@ export default [
     component: () => import('./pages/helix/HelixPlayground.vue'),
     meta:      { product: PRODUCT, category: 'helix' }
   },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_EVALUATIONS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/evaluations`,
+    component: () => import('./pages/helix/HelixEvaluations.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_GUARDRAILS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/guardrails`,
+    component: () => import('./pages/helix/HelixGuardrails.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
 
   // About page
   {
