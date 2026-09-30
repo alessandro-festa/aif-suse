@@ -9,11 +9,14 @@ export interface HelixWorkspace {
 
 const DEFAULT_WORKSPACE = 'default';
 
+// Module scope, shared by every NeMo Helix page like the instance selection.
+const workspaces = ref<HelixWorkspace[]>([]);
+const workspace  = ref<string>(DEFAULT_WORKSPACE);
+const error      = ref<string | null>(null);
+let loadedFor = '';
+
 /** The Helix workspace selector, remembered per instance. */
 export function useHelixWorkspace(instance: Ref<HelixInstance | null>) {
-  const workspaces = ref<HelixWorkspace[]>([]);
-  const workspace  = ref<string>(DEFAULT_WORKSPACE);
-  const error      = ref<string | null>(null);
 
   const storageKey = (inst: HelixInstance) => `helix.workspace.${ helixInstanceKey(inst) }`;
 
@@ -24,6 +27,7 @@ export function useHelixWorkspace(instance: Ref<HelixInstance | null>) {
 
   async function refresh() {
     const inst = instance.value;
+    loadedFor = inst ? helixInstanceKey(inst) : '';
     if (!inst) {
       workspaces.value = [];
       return;
@@ -40,7 +44,10 @@ export function useHelixWorkspace(instance: Ref<HelixInstance | null>) {
     workspace.value = workspaces.value.some(w => w.name === saved) ? saved : DEFAULT_WORKSPACE;
   }
 
-  watch(instance, refresh);
+  // Pages mount after the instance is known; reload only when it changes
+  watch(() => (instance.value ? helixInstanceKey(instance.value) : ''), (key) => {
+    if (key !== loadedFor) void refresh();
+  }, { immediate: true });
 
   return { workspaces, workspace, error, select, refresh };
 }

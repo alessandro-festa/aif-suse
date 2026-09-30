@@ -8,17 +8,20 @@ interface Dispatchable { dispatch(action: string, payload?: any): Promise<any>; 
 
 const SELECTED_KEY = 'helix.instance';
 
+// Module scope, so every NeMo Helix page shares one discovery and selection.
+const instances   = ref<HelixInstance[]>([]);
+const pending     = ref<HelixTarget[]>([]);
+const selectedKey = ref<string>(persistLoad<string>(SELECTED_KEY, '', 0));
+const loading     = ref(false);
+const loaded      = ref(false);
+const error       = ref<string | null>(null);
+
+const selected = computed<HelixInstance | null>(() =>
+  instances.value.find(i => helixInstanceKey(i) === selectedKey.value) || instances.value[0] || null,
+);
+
 /** Discovered Helix installs and the one the user is working with. */
 export function useHelixInstance(store: Dispatchable) {
-  const instances   = ref<HelixInstance[]>([]);
-  const pending     = ref<HelixTarget[]>([]);
-  const selectedKey = ref<string>(persistLoad<string>(SELECTED_KEY, '', 0));
-  const loading     = ref(false);
-  const error       = ref<string | null>(null);
-
-  const selected = computed<HelixInstance | null>(() =>
-    instances.value.find(i => helixInstanceKey(i) === selectedKey.value) || instances.value[0] || null,
-  );
 
   function select(key: string) {
     selectedKey.value = key;
@@ -37,8 +40,9 @@ export function useHelixInstance(store: Dispatchable) {
       error.value = e?.message || 'Failed to discover NeMo Helix installs';
     } finally {
       loading.value = false;
+      loaded.value = true;
     }
   }
 
-  return { instances, pending, selected, selectedKey, loading, error, select, refresh };
+  return { instances, pending, selected, selectedKey, loading, loaded, error, select, refresh };
 }

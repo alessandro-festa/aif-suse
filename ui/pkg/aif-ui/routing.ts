@@ -117,6 +117,18 @@ export default [
     component: () => import('./pages/helix/HelixOverview.vue'),
     meta:      { product: PRODUCT, category: 'helix' }
   },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_MODELS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/models`,
+    component: () => import('./pages/helix/HelixModels.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_PLAYGROUND }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/playground`,
+    component: () => import('./pages/helix/HelixPlayground.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
 
   // About page
   {
