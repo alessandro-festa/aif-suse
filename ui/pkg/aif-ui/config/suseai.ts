@@ -65,6 +65,9 @@ export const PAGE_TYPES = {
   HELIX_DATA_DESIGNER: 'helix-data-designer',
   HELIX_ANONYMIZER: 'helix-anonymizer',
   HELIX_SAFE_SYNTHESIZER: 'helix-safe-synthesizer',
+  HELIX_AUDITOR: 'helix-auditor',
+  HELIX_FINE_TUNING: 'helix-fine-tuning',
+  HELIX_DEPLOYMENTS: 'helix-deployments',
   HELIX_EVALUATIONS: 'helix-evaluations',
   HELIX_GUARDRAILS: 'helix-guardrails',
   HELIX_AGENTS: 'helix-agents',
@@ -172,6 +175,24 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.HELIX_FINE_TUNING,
+    label: 'Fine-tuning',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_FINE_TUNING }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_DEPLOYMENTS,
+    label: 'Deployments',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_DEPLOYMENTS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.HELIX_EVALUATIONS,
     label: 'Evaluations',
     route: {
@@ -185,6 +206,15 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     label: 'Guardrails',
     route: {
       name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_GUARDRAILS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_AUDITOR,
+    label: 'Auditor',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AUDITOR }`,
       params: { product: PRODUCT, cluster: BLANK_CLUSTER },
       meta:   { product: PRODUCT }
     }
@@ -237,10 +267,13 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.ABOUT]:      5,
   // Within the NeMo Helix group and its sub-groups
   [PAGE_TYPES.HELIX_OVERVIEW]:         100,
-  [PAGE_TYPES.HELIX_MODELS]:           5,
-  [PAGE_TYPES.HELIX_PLAYGROUND]:       4,
-  [PAGE_TYPES.HELIX_EVALUATIONS]:      3,
-  [PAGE_TYPES.HELIX_GUARDRAILS]:       2,
+  [PAGE_TYPES.HELIX_MODELS]:           8,
+  [PAGE_TYPES.HELIX_DEPLOYMENTS]:      7,
+  [PAGE_TYPES.HELIX_PLAYGROUND]:       6,
+  [PAGE_TYPES.HELIX_FINE_TUNING]:      5,
+  [PAGE_TYPES.HELIX_EVALUATIONS]:      4,
+  [PAGE_TYPES.HELIX_GUARDRAILS]:       3,
+  [PAGE_TYPES.HELIX_AUDITOR]:          2,
   [PAGE_TYPES.HELIX_OBSERVABILITY]:    1,
   [PAGE_TYPES.HELIX_DATA_DESIGNER]:    3,
   [PAGE_TYPES.HELIX_ANONYMIZER]:       2,
@@ -260,7 +293,7 @@ export const NAV_GROUPS: { name: string; label: string; weight: number; types: s
     name: 'NeMo Helix', label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW]
   },
   {
-    name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_OBSERVABILITY]
+    name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_DEPLOYMENTS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_FINE_TUNING, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AUDITOR, PAGE_TYPES.HELIX_OBSERVABILITY]
   },
   {
     name: 'NeMo Helix::helix-data', label: 'Data', weight: 80, types: [PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_ANONYMIZER, PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]

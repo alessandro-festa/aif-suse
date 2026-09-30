@@ -148,6 +148,18 @@ export default [
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_FINE_TUNING }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/fine-tuning`,
+    component: () => import('./pages/helix/HelixFineTuning.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_DEPLOYMENTS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/deployments`,
+    component: () => import('./pages/helix/HelixDeployments.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_EVALUATIONS }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/evaluations`,
     component: () => import('./pages/helix/HelixEvaluations.vue'),
@@ -157,6 +169,12 @@ export default [
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_GUARDRAILS }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/guardrails`,
     component: () => import('./pages/helix/HelixGuardrails.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AUDITOR }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/auditor`,
+    component: () => import('./pages/helix/HelixAuditor.vue'),
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
