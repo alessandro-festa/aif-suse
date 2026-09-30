@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 SUSE LLC. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Overrides for the nemo-helix chart packaged by ./build.sh, pointing the CPU
+# path at our arm64 images. Tags are left empty on purpose: the chart
+# defaults them to .Chart.AppVersion, which build.sh sets to the image tag.
+#
+#   helm install nemo-helix oci://ghcr.io/alessandro-festa/nemo-helix-arm64/nemo-helix \
+#     --version <TAG> -n nemo-helix -f values-arm64.yaml
+
+api:
+  image:
+    repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
+
+core:
+  image:
+    repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
+  # Single-node kind: local-path is RWO only. Every job pod lands on the node
+  # holding the volume, which is fine for CPU jobs on a dev cluster.
+  storage:
+    accessModes:
+      - ReadWriteOnce
+    size: 20Gi
+
+# Task images (nhx-tasks, …) resolve to <image_registry>/<name>:<image_tag>.
+platformConfig:
+  platform:
+    image_registry: ghcr.io/alessandro-festa/nemo-helix-arm64
+  # Browser-facing API URL for Studio. Empty does NOT mean "own host": it falls
+  # back to platform.base_url (in-cluster http://nemo-helix-api:8080), which the
+  # browser cannot resolve. Matches `kubectl port-forward svc/nemo-helix-api 18080:8080`.
+  studio:
+    platform_base_url: http://localhost:18080
+
+# Our ghcr packages are private. Create this Secret in the release namespace
+# first (read:packages token, see BUILDING.md); the chart also hands it to
+# every job pod via platform.image_pull_secrets.
+imagePullSecrets:
+  - name: ghcr-alessandro-festa
+
+# The chart defaults to a pre-created `ngc-api` Secret (AIF's NVIDIA injector
+# provides one). For a plain helm install let the chart create it instead;
+# pass `--set ngcAPIKey=nvapi-…` for NGC-backed features (nvidia-build).
+existingSecret: ""
