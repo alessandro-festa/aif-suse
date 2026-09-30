@@ -7,7 +7,9 @@ the Rancher Apps catalog.
 
 The Helix chart installs none of these. NVIDIA's manual steps for each of them are
 in the [Helix Kubernetes setup pages](https://docs.nvidia.com/nemo-helix/documentation/kubernetes-deployment/setup/)
-(`docs/set-up/helm/*.mdx` in the Helix repository).
+(`docs/set-up/helm/*.mdx` in the Helix repository). Our copy-pasteable,
+AIF-specific steps are in
+[nemo-helix-prerequisites-install.md](nemo-helix-prerequisites-install.md).
 
 ## Prototype approach
 
@@ -39,8 +41,8 @@ catalog.
 | RWX storage (Longhorn, NFS or CephFS) | Always: the 200Gi jobs/files PVC. Single-node clusters can use RWO | Longhorn, or any RWX StorageClass | Cluster | Longhorn: yes | **Rancher Apps** | General storage owned by the platform admin. Longhorn already ships as a Rancher chart. Helix only picks a StorageClass. |
 | NVIDIA GPU Operator (or device plugin / DRA driver) | GPU capabilities: fine-tuning, NIM deployments, Safe Synthesizer | `gpu-operator` from NGC | Cluster | yes | **AI Factory Apps, `nvidia` library** (already listed: `gpu-operator`, `nvidia-device-plugin`, `nvidia-dra-driver-gpu`) | AI-specific and already in the AIF catalog. Helix checks `nvidia.com/gpu` allocatable and gates GPU pages. |
 | Volcano | Multi-node GPU jobs (`gpu_distributed`, `volcano_job` backend) | `volcano` 1.9.0 from `https://volcano-sh.github.io/helm-charts` | Cluster (CRDs, admission webhooks, scheduler) | yes (`vc-scheduler`, `vc-webhook-manager`) | **AI Factory Apps**, new entry | A batch scheduler used here for distributed training. It is in neither the AIF catalog nor the SUSE Application Collection today. For a supported product, request Application Collection packaging. |
-| Kyverno | Multi-node NCCL/EFA/RDMA injection (`multinodeNetworking.<provider>`) | `kyverno` 3.2.0 from `https://kyverno.github.io/kyverno/` | Cluster (admission webhooks) | yes | **Rancher Apps** | A general cluster policy engine that other teams often install already. Helix is one consumer, not the owner. Installing a second copy from AIF would collide with an existing one. |
-| OpenSandbox (controller + server) | Sandboxed GRPO and Evaluator Gym. OpenShell cannot replace it: Helix's `sandboxed_gym` only has an OpenSandbox backend | `opensandbox-controller` 0.2.1 and `opensandbox-server` 0.1.0 from git `github.com/opensandbox-group/OpenSandbox`, tag `helm/opensandbox/0.2.2`, path `kubernetes/charts/` | Controller: cluster (CRDs `batchsandboxes`, `pools`, `sandboxsnapshots`). Server: per Helix namespace | yes (`docker.io/opensandbox/*`) | **AI Factory Apps**, new `opensandbox` library on a git-backed ClusterRepo | AI-specific: it only serves RL and Gym sandboxes. The controller is a singleton; the server is configured per Helix namespace (see below). |
+| Kyverno | Multi-node NCCL/EFA/RDMA injection (`multinodeNetworking.<provider>`) | `kyverno` 3.8.x from `https://kyverno.github.io/kyverno/`. Helix's `values.yaml` cites 3.2.0 only as an example; 3.9+ deprecates the `kyverno.io/v1` ClusterPolicy that Helix ships | Cluster (admission webhooks) | yes | **Rancher Apps**, from the upstream repository added under Apps → Repositories. Not the *Nirmata Kyverno* Partners chart: that is Nirmata's commercial build | A general cluster policy engine that other teams often install already. Helix is one consumer, not the owner. Installing a second copy from AIF would collide with an existing one. |
+| OpenSandbox (controller + server) | Sandboxed GRPO and Evaluator Gym. OpenShell cannot replace it: Helix's `sandboxed_gym` only has an OpenSandbox backend | `opensandbox-controller` 0.2.1 and `opensandbox-server` 0.1.0 from `github.com/opensandbox-group/OpenSandbox`, tag `helm/opensandbox/0.2.2`, path `kubernetes/charts/`. Prototype: vendored in the wrapper chart `examples/nemo-helix/opensandbox/nemo-helix-opensandbox` | Controller: cluster (CRDs `batchsandboxes`, `pools`, `sandboxsnapshots`). Server: per Helix namespace | yes (`docker.io/opensandbox/*`) | **AI Factory Apps**, new `opensandbox` library. Rancher cannot index the upstream git repository (see notes), so the chart has to come from our own repository or OCI registry | AI-specific: it only serves RL and Gym sandboxes. The controller is a singleton; the server is configured per Helix namespace (see below). |
 | Kata Containers | Kernel-isolated OpenSandbox pods (optional) | `kata-deploy` from NGC (Helix docs use 4.0.0) | Cluster (RuntimeClass, node DaemonSet) | depends on `/dev/kvm` | **AI Factory Apps, `nvidia` library** (already listed: `kata-deploy`) | Already in the AIF catalog. Needs node preparation, so it stays a guided step. |
 | OpenShell gateway + workspace | Agents deployed with the `openshell` backend, and Agent Hardener war-games | Existing AIF Blueprints `openshell-gateway` / `openshell-workspace` | Namespace (the agent-sandbox CRDs are cluster-wide) | yes (SLE BCI 16 images) | **AI Factory Apps, `openshell` library** (already listed), used through the existing Blueprints | Already an AIF feature. Helix only needs an executor pointed at the gateway. |
 | Ingress / Gateway | Not needed: the UI reaches Helix through the Rancher service proxy | n/a | Cluster | n/a | **Rancher** | Only for CLI or SDK access from outside the cluster. |
@@ -50,16 +52,39 @@ catalog.
 **Volcano webhook race.** Volcano 1.9.0 enables `/pods/validate` and
 `/pods/mutate` admission (`custom.enabled_admissions`). If these webhooks
 register before their TLS init Job finishes, pod creation can fail
-cluster-wide. Whoever installs Volcano must wait for the admission init Job to
-complete and for a server-side dry-run pod create to succeed. Dropping `/pods/*`
-from `enabled_admissions` is a candidate mitigation, to be validated.
+cluster-wide. On the test cluster this lasted about 24 seconds, with 22
+failed pod creations in unrelated namespaces. Helix uses neither pod webhook, so
+the prototype drops `/pods/*` from `custom.enabled_admissions`, which leaves no
+pod-wide window. Whoever installs Volcano with the defaults must still wait for
+the admission init Job to complete and for a server-side dry-run pod create to
+succeed.
 
-**OpenSandbox from git.** Point the ClusterRepo at the tag, not at `main`. `main`
-has moved to chart 1.1.x under `manifests/charts/`, which does not match the
-image versions in Helix's example values. Use the two separate charts rather
-than the `opensandbox` umbrella: in git its dependencies are `file://` paths
-and are not vendored. AIF deploys git-backed charts as a Fleet Bundle, which is
-limited to about 1 MiB of unpacked chart; both charts are well under that.
+**OpenSandbox cannot come from its git repository directly.** Rancher accepts
+a tag as the `gitBranch` of a git ClusterRepo, but it refuses to index any
+repository that contains a symlink, and OpenSandbox does
+(`symlink found at path …/server/CLAUDE.md`). The upstream `opensandbox`
+umbrella chart does not help either: in git its dependencies are `file://`
+paths. The prototype therefore vendors the two charts from tag
+`helm/opensandbox/0.2.2` (not `main`, which has moved to chart 1.1.x under
+`manifests/charts/`) into a wrapper chart, with one patch: `configToml` goes
+through `tpl`. See [its README](../examples/nemo-helix/opensandbox/README.md).
+It packages to about 31 KB, far below the 1 MiB Fleet Bundle limit.
+
+**OpenShell is not an alternative to OpenSandbox.** Helix's `sandboxed_gym`
+has only the `opensandbox`, `memory` (dev/test, no isolation) and `archive`
+backends. Job pods call the server through the OpenSandbox SDK. Using OpenShell
+would need upstream Helix changes.
+
+**Kyverno cannot be an AIF Blueprint component today.** AIF's pull-secret
+injector adds a top-level `imagePullSecrets` list, and the Kyverno chart reads
+that key as a map, so rendering fails. Blueprint values cannot override
+injector values. This needs an operator change (for example a `vendor` value
+that skips injection).
+
+**Disabling a component leaves debris.** When a Blueprint component is
+disabled, its HelmOp goes away, but Fleet keeps the CRDs. The namespace, the
+combined pull Secret, and any Secret created at runtime (Volcano's admission
+Secret) are also left behind.
 
 **OpenSandbox needs glue that no chart provides:**
 
@@ -74,7 +99,9 @@ limited to about 1 MiB of unpacked chart; both charts are well under that.
   release namespace. The chart does not template `configToml`, so the value has
   to be passed in when the namespace is known.
 
-The prototype ships this glue as a small extra chart. In the product it belongs
+The prototype wrapper chart provides all four: the ConfigMap with the pull
+Secret name taken from values (default `ngc-secret`), the API-key Secret in
+both namespaces, and a templated `namespace`. In the product this glue belongs
 with the OpenSandbox catalog entry, or in the Helix enable flow for the
 per-namespace parts.
 
@@ -87,5 +114,5 @@ per-namespace parts.
 - `core.storage.{storageClass,accessModes,size}`
 
 **Uninstall order** is the reverse of install: Helix first, then the
-components. Volcano leaves its webhook configurations and admission Secret
-behind; remove them explicitly.
+components. Volcano leaves its admission Secret behind, and after a Fleet
+removal its CRDs too; remove them explicitly (see the install guide).
