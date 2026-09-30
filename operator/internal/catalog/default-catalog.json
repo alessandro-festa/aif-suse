@@ -742,6 +742,16 @@
       ]
     },
     {
+      "name": "NVIDIA NeMo Helix",
+      "slug_name": "nemo-helix",
+      "description": "Modular platform for building, evaluating, guarding and fine-tuning AI agents and models: model providers, evaluator, guardrails, agents, data designer, customization and Studio.",
+      "project_url": "https://github.com/NVIDIA-NeMo/nemo-helix",
+      "documentation_url": "https://docs.nvidia.com/nemo-helix/",
+      "source_code_url": "https://github.com/NVIDIA-NeMo/nemo-helix",
+      "packaging_format": "HELM_CHART",
+      "repository_url": "https://helm.ngc.nvidia.com/nvidia/nemo-helix"
+    },
+    {
       "name": "NVIDIA Network Operator",
       "slug_name": "network-operator",
       "description": "NVIDIA Network Operator Helm Chart provides an easy way to install, configure and manage the lifecycle of NVIDIA Mellanox network operator.",

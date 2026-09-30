@@ -110,9 +110,10 @@ func TestResolveComponentValues(t *testing.T) {
 func boolPtr(b bool) *bool { return &b }
 
 func TestIsComponentEnabled(t *testing.T) {
+	milvus := aiplatformv1alpha1.BlueprintComponent{ChartName: "milvus"}
 	t.Run("no override defaults to enabled", func(t *testing.T) {
 		w := &aiplatformv1alpha1.AIWorkload{}
-		if !isComponentEnabled(w, "milvus") {
+		if !isComponentEnabled(w, milvus) {
 			t.Error("want enabled with no override")
 		}
 	})
@@ -125,7 +126,7 @@ func TestIsComponentEnabled(t *testing.T) {
 				},
 			},
 		}
-		if !isComponentEnabled(w, "milvus") {
+		if !isComponentEnabled(w, milvus) {
 			t.Error("want enabled when override sets Values but leaves Enabled nil")
 		}
 	})
@@ -138,7 +139,7 @@ func TestIsComponentEnabled(t *testing.T) {
 				},
 			},
 		}
-		if isComponentEnabled(w, "milvus") {
+		if isComponentEnabled(w, milvus) {
 			t.Error("want disabled")
 		}
 	})
@@ -151,10 +152,82 @@ func TestIsComponentEnabled(t *testing.T) {
 				},
 			},
 		}
-		if !isComponentEnabled(w, "milvus") {
+		if !isComponentEnabled(w, milvus) {
 			t.Error("want enabled — override targets a different component")
 		}
 	})
+
+	optional := aiplatformv1alpha1.BlueprintComponent{ChartName: "volcano", DefaultEnabled: boolPtr(false)}
+
+	t.Run("DefaultEnabled=false disables with no override", func(t *testing.T) {
+		w := &aiplatformv1alpha1.AIWorkload{}
+		if isComponentEnabled(w, optional) {
+			t.Error("want disabled by default")
+		}
+	})
+
+	t.Run("override with Enabled=nil keeps DefaultEnabled=false", func(t *testing.T) {
+		w := &aiplatformv1alpha1.AIWorkload{
+			Spec: aiplatformv1alpha1.AIWorkloadSpec{
+				ComponentValues: []aiplatformv1alpha1.ComponentValueOverride{
+					{ComponentName: "volcano", Values: rawJSON(t, map[string]any{"replicas": float64(3)})},
+				},
+			},
+		}
+		if isComponentEnabled(w, optional) {
+			t.Error("want disabled — a values-only override must not opt in")
+		}
+	})
+
+	t.Run("Enabled=true opts in a DefaultEnabled=false component", func(t *testing.T) {
+		w := &aiplatformv1alpha1.AIWorkload{
+			Spec: aiplatformv1alpha1.AIWorkloadSpec{
+				ComponentValues: []aiplatformv1alpha1.ComponentValueOverride{
+					{ComponentName: "volcano", Enabled: boolPtr(true)},
+				},
+			},
+		}
+		if !isComponentEnabled(w, optional) {
+			t.Error("want enabled")
+		}
+	})
+}
+
+func TestIsWorkloadCustomized_DefaultEnabled(t *testing.T) {
+	bp := &aiplatformv1alpha1.Blueprint{Spec: aiplatformv1alpha1.BlueprintSpec{
+		Components: []aiplatformv1alpha1.BlueprintComponent{
+			{ChartName: "nemo-helix"},
+			{ChartName: "volcano", DefaultEnabled: boolPtr(false)},
+		},
+	}}
+	cases := []struct {
+		name      string
+		overrides []aiplatformv1alpha1.ComponentValueOverride
+		want      bool
+	}{
+		{"defaults are not a customization", nil, false},
+		{"restating the default is not a customization", []aiplatformv1alpha1.ComponentValueOverride{
+			{ComponentName: "volcano", Enabled: boolPtr(false)},
+		}, false},
+		{"opting in an optional component is a customization", []aiplatformv1alpha1.ComponentValueOverride{
+			{ComponentName: "volcano", Enabled: boolPtr(true)},
+		}, true},
+		{"disabling a default component is a customization", []aiplatformv1alpha1.ComponentValueOverride{
+			{ComponentName: "nemo-helix", Enabled: boolPtr(false)},
+		}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := &aiplatformv1alpha1.AIWorkload{Spec: aiplatformv1alpha1.AIWorkloadSpec{ComponentValues: c.overrides}}
+			got, err := isWorkloadCustomized(w, bp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("got %v want %v", got, c.want)
+			}
+		})
+	}
 }
 
 func TestFilterEnabledComponents(t *testing.T) {
@@ -167,6 +240,16 @@ func TestFilterEnabledComponents(t *testing.T) {
 	t.Run("no overrides keeps every component", func(t *testing.T) {
 		w := &aiplatformv1alpha1.AIWorkload{}
 		got := filterEnabledComponents(w, components)
+		if len(got) != 3 {
+			t.Fatalf("got %d components, want 3", len(got))
+		}
+	})
+
+	t.Run("DefaultEnabled=false components are skipped without an override", func(t *testing.T) {
+		w := &aiplatformv1alpha1.AIWorkload{}
+		withOptional := append([]aiplatformv1alpha1.BlueprintComponent{}, components...)
+		withOptional = append(withOptional, aiplatformv1alpha1.BlueprintComponent{ChartName: "kyverno", DefaultEnabled: boolPtr(false)})
+		got := filterEnabledComponents(w, withOptional)
 		if len(got) != 3 {
 			t.Fatalf("got %d components, want 3", len(got))
 		}

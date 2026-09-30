@@ -67,6 +67,7 @@ var gatedNGCPaths = map[string]bool{
 	"/nim/nvidia":                true,
 	"/nvidia/ace":                true,
 	"/nvidia/cuopt":              true,
+	"/nvidia/nemo-helix":         true,
 	"/nvidia/nemo-microservices": true,
 	"/nvidia/omniverse":          true,
 	"/nvidia/omniverse-usdcode":  true,

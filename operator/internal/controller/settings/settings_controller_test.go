@@ -696,6 +696,20 @@ func TestSettingsController_WiresWellKnownSecretsAndCreatesClusterRepos(t *testi
 	if wsSecret, found, _ := unstructured.NestedString(openshellWsRepo.Object, "spec", "clientSecret", "name"); found && wsSecret != "" {
 		t.Errorf("openshell-workspace ClusterRepo must be anonymous, got clientSecret = %q", wsSecret)
 	}
+
+	// Volcano and Kyverno (NeMo Helix prerequisites) are public HTTP repos.
+	for name, want := range map[string]string{
+		credentials.ClusterRepoVolcano: credentials.DefaultVolcanoURL,
+		credentials.ClusterRepoKyverno: credentials.DefaultKyvernoURL,
+	} {
+		repo := getClusterRepo(t, c, name)
+		if url, _, _ := unstructured.NestedString(repo.Object, "spec", "url"); url != want {
+			t.Errorf("%s ClusterRepo url = %q, want %q", name, url, want)
+		}
+		if sec, found, _ := unstructured.NestedString(repo.Object, "spec", "clientSecret", "name"); found && sec != "" {
+			t.Errorf("%s ClusterRepo must be anonymous, got clientSecret = %q", name, sec)
+		}
+	}
 }
 
 // registerClusterRepoTypes teaches the fake client about the unstructured

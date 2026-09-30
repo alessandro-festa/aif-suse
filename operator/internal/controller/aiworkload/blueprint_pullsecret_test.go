@@ -668,6 +668,22 @@ func TestInjectorFor_VendorNvidia(t *testing.T) {
 	}
 }
 
+func TestInjectorFor_VendorNone(t *testing.T) {
+	r := &AIWorkloadReconciler{}
+	inj, ok := r.injectorFor(aiplatformv1alpha1.ComponentVendorNone).(noneInjector)
+	if !ok {
+		t.Fatalf("want noneInjector")
+	}
+	vals := map[string]any{"imagePullSecrets": map[string]any{}}
+	names, err := inj.Apply(context.Background(), nil, "ns", clusterRepoInfo{}, vals, true)
+	if err != nil || names != nil {
+		t.Fatalf("got %v, %v; want nil, nil", names, err)
+	}
+	if len(vals) != 1 || len(vals["imagePullSecrets"].(map[string]any)) != 0 {
+		t.Errorf("values changed: %#v", vals)
+	}
+}
+
 func TestInjectorFor_VendorSUSE(t *testing.T) {
 	r := &AIWorkloadReconciler{}
 	if _, ok := r.injectorFor(aiplatformv1alpha1.ComponentVendorSUSE).(*suseInjector); !ok {

@@ -977,6 +977,16 @@ func (r *SettingsReconciler) reconcileClusterRepos(ctx context.Context, s *aipla
 		return err
 	}
 
+	// Volcano and Kyverno are public HTTP Helm repos for the optional NeMo Helix
+	// prerequisites (multi-node GPU jobs). Anonymous, and not yet mirrored in an
+	// air-gapped install: there is no registryEndpoints entry for them.
+	if err := r.applyClusterRepo(ctx, credentials.ClusterRepoVolcano, credentials.DefaultVolcanoURL, ""); err != nil {
+		return err
+	}
+	if err := r.applyClusterRepo(ctx, credentials.ClusterRepoKyverno, credentials.DefaultKyvernoURL, ""); err != nil {
+		return err
+	}
+
 	return r.reconcileNvidiaRepos(ctx, s)
 }
 

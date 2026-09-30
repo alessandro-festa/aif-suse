@@ -126,6 +126,15 @@ func (r *AIWorkloadReconciler) reconcileBlueprintStatus(ctx context.Context, w *
 	// (the stale FleetBundleNames[i] index is intentionally NOT used for rendering).
 	enabledComponents := filterEnabledComponents(w, bp.Spec.Components)
 
+	// Generated secrets must exist before their chart installs: a chart that
+	// references one via existingSecret would otherwise start without it.
+	if err := r.ensureGeneratedSecrets(ctx, w, enabledComponents); err != nil {
+		msg := fmt.Sprintf("Generated secrets could not be reconciled: %v", truncateForCondition(err.Error()))
+		setCondition(&w.Status.Conditions, conditionTypeReady, metav1.ConditionFalse, "GeneratedSecretsFailed", msg, w.Generation)
+		w.Status.Phase = guardPhaseTransition(aiplatformv1alpha1.AIWorkloadPhaseFailed, w.Status.Phase, w.CreationTimestamp.Time)
+		return ctrl.Result{}, err
+	}
+
 	expectedDigests := map[string]string{}
 	for _, c := range enabledComponents {
 		var digest string
@@ -279,9 +288,9 @@ func isWorkloadCustomized(w *aiplatformv1alpha1.AIWorkload, bp *aiplatformv1alph
 	if bp == nil {
 		return false, nil
 	}
-	// Check for component exclusions
+	// Check for component inclusions/exclusions that differ from the defaults
 	for _, c := range bp.Spec.Components {
-		if !isComponentEnabled(w, c.ChartName) {
+		if isComponentEnabled(w, c) != (c.DefaultEnabled == nil || *c.DefaultEnabled) {
 			return true, nil
 		}
 	}
@@ -307,29 +316,23 @@ func isWorkloadCustomized(w *aiplatformv1alpha1.AIWorkload, bp *aiplatformv1alph
 }
 
 // filterEnabledComponents returns the subset of a Blueprint's components that are enabled for
-// this AIWorkload. A component is disabled only when an override matches it by ChartName AND
-// explicitly sets Enabled=false; no matching override (or Enabled left nil) keeps the component
-// enabled, so every AIWorkload predating this field deploys every component exactly as before.
+// this AIWorkload. An override matching by ChartName with Enabled set decides; otherwise the
+// component's DefaultEnabled applies (nil = enabled), so every AIWorkload and Blueprint
+// predating these fields deploys every component exactly as before.
 func filterEnabledComponents(w *aiplatformv1alpha1.AIWorkload, components []aiplatformv1alpha1.BlueprintComponent) []aiplatformv1alpha1.BlueprintComponent {
 	enabled := make([]aiplatformv1alpha1.BlueprintComponent, 0, len(components))
 	for _, c := range components {
-		if isComponentEnabled(w, c.ChartName) {
+		if isComponentEnabled(w, c) {
 			enabled = append(enabled, c)
 		}
 	}
 	return enabled
 }
 
-// isComponentEnabled reports whether a Blueprint component (by ChartName) should be deployed,
+// isComponentEnabled reports whether a Blueprint component should be deployed,
 // per resolveComponentValues' override-matching convention (first match wins).
-func isComponentEnabled(w *aiplatformv1alpha1.AIWorkload, chartName string) bool {
-	for _, ov := range w.Spec.ComponentValues {
-		if ov.ComponentName != chartName {
-			continue
-		}
-		return ov.Enabled == nil || *ov.Enabled
-	}
-	return true
+func isComponentEnabled(w *aiplatformv1alpha1.AIWorkload, c aiplatformv1alpha1.BlueprintComponent) bool {
+	return c.EnabledFor(w.Spec.ComponentValues)
 }
 
 // resolveComponentValues merges an AIWorkload-level override (matched by
@@ -611,6 +614,13 @@ func (s *suseInjector) Apply(ctx context.Context, cc cluster.Client, targetNames
 	return []string{name}, nil
 }
 
+// noneInjector leaves values untouched and creates no Secret.
+type noneInjector struct{}
+
+func (noneInjector) Apply(context.Context, cluster.Client, string, clusterRepoInfo, map[string]any, bool) ([]string, error) {
+	return nil, nil
+}
+
 // nvidiaInjector creates the conventional ngc-secret + ngc-api in the target
 // namespace and writes both common pull-secret value paths. NVIDIA charts honor
 // either the standard k8s pod-spec list-of-objects shape (imagePullSecrets) or
@@ -730,6 +740,8 @@ func (r *AIWorkloadReconciler) injectorFor(vendor aiplatformv1alpha1.ComponentVe
 	switch vendor {
 	case aiplatformv1alpha1.ComponentVendorNvidia:
 		return &nvidiaInjector{r: r}
+	case aiplatformv1alpha1.ComponentVendorNone:
+		return noneInjector{}
 	default:
 		return &suseInjector{r: r}
 	}

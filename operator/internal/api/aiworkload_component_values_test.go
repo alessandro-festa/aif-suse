@@ -142,7 +142,7 @@ func TestEffectiveComponentEnabled(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := effectiveComponentEnabled(c.overrides, "milvus"); got != c.want {
+			if got := (aiplatformv1alpha1.BlueprintComponent{ChartName: "milvus"}).EnabledFor(c.overrides); got != c.want {
 				t.Errorf("got %v want %v", got, c.want)
 			}
 		})
@@ -154,7 +154,7 @@ func boolPtr(b bool) *bool { return &b }
 // TestCreateAIWorkload_ConflictingOverrideAgreesWithController guards that the validator's
 // "at least one enabled" check resolves a duplicate/conflicting componentName the same way
 // isComponentEnabled (blueprint.go, package aiworkload) resolves it for rendering: first
-// matching override wins. Before effectiveComponentEnabled, the validator instead flagged a
+// matching override wins. Before BlueprintComponent.EnabledFor, the validator instead flagged a
 // component as disabled if ANY of its overrides had Enabled=false, so this exact request —
 // which the controller would render with milvus enabled — was wrongly rejected as leaving
 // zero components enabled.

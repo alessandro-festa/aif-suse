@@ -141,6 +141,7 @@ spec:
                         enum:
                         - suse
                         - nvidia
+                        - none
                         type: string
                     required:
                     - chartName

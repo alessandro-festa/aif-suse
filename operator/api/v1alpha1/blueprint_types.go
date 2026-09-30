@@ -41,13 +41,16 @@ const (
 // ComponentVendor selects the secret-injection profile for a Blueprint
 // component. "suse" preserves the historical combined-secret + global.imagePullSecrets
 // behavior. "nvidia" creates ngc-secret + ngc-api in the target namespace
-// and writes both common pull-secret value paths.
-// +kubebuilder:validation:Enum=suse;nvidia
+// and writes both common pull-secret value paths. "none" injects nothing, for
+// public charts whose values schema clashes with the injected keys (e.g.
+// kyverno reads imagePullSecrets as a map of registry credentials).
+// +kubebuilder:validation:Enum=suse;nvidia;none
 type ComponentVendor string
 
 const (
 	ComponentVendorSUSE   ComponentVendor = "suse"
 	ComponentVendorNvidia ComponentVendor = "nvidia"
+	ComponentVendorNone   ComponentVendor = "none"
 )
 
 // BlueprintOrigin identifies where a blueprint came from.
@@ -103,6 +106,54 @@ type BlueprintComponent struct {
 	// +kubebuilder:validation:MaxLength=53
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	ReleaseName string `json:"releaseName,omitempty"`
+	// DefaultEnabled is whether the component is installed when the AIWorkload
+	// does not set componentValues[].enabled for it. Nil means true. Optional
+	// components (e.g. prerequisites only some users need) set it to false.
+	// +optional
+	DefaultEnabled *bool `json:"defaultEnabled,omitempty"`
+	// GeneratedSecrets are random-valued Secrets the operator creates in the
+	// component's namespace before the chart is installed. Values are generated
+	// once and never rotated, so charts that would otherwise generate a key with
+	// Helm lookup (which Fleet does not support) get a stable value.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	GeneratedSecrets []GeneratedSecret `json:"generatedSecrets,omitempty"`
+}
+
+// EnabledFor reports whether the component is deployed given an AIWorkload's
+// componentValues: the first override matching ChartName with Enabled set
+// wins, otherwise DefaultEnabled applies (nil means enabled).
+func (c BlueprintComponent) EnabledFor(overrides []ComponentValueOverride) bool {
+	for _, ov := range overrides {
+		if ov.ComponentName != c.ChartName {
+			continue
+		}
+		if ov.Enabled != nil {
+			return *ov.Enabled
+		}
+		break
+	}
+	return c.DefaultEnabled == nil || *c.DefaultEnabled
+}
+
+// GeneratedSecret describes one operator-generated Secret with a single key.
+type GeneratedSecret struct {
+	// Name of the Secret in the component's namespace.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	Name string `json:"name"`
+	// Key is the data key holding the value.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+$`
+	Key string `json:"key"`
+	// Bytes is the number of random bytes. The stored value is their standard
+	// base64 encoding.
+	// +kubebuilder:default=32
+	// +kubebuilder:validation:Minimum=16
+	// +kubebuilder:validation:Maximum=256
+	// +optional
+	Bytes int `json:"bytes,omitempty"`
 }
 
 // BlueprintSpec defines the desired state of a Blueprint version.

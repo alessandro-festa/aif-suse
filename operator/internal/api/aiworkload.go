@@ -82,7 +82,7 @@ func (h *AIWorkloadHandler) validateBlueprintComponentValues(ctx context.Context
 	}
 	enabledCount := 0
 	for _, c := range bp.Spec.Components {
-		if effectiveComponentEnabled(spec.ComponentValues, c.ChartName) {
+		if c.EnabledFor(spec.ComponentValues) {
 			enabledCount++
 		}
 	}
@@ -90,22 +90,6 @@ func (h *AIWorkloadHandler) validateBlueprintComponentValues(ctx context.Context
 		return fmt.Errorf("%w: at least one component must remain enabled", ErrInvalidInput)
 	}
 	return nil
-}
-
-// effectiveComponentEnabled resolves whether a component is enabled the same way the
-// controller's isComponentEnabled does: first matching override wins, no match or a nil
-// Enabled defaults to enabled. Two or more overrides for the same componentName aren't
-// rejected as invalid input elsewhere, so this must agree with the controller's own
-// resolution — otherwise the validator could reject (or accept) a spec based on a
-// different override than the one the controller actually applies.
-func effectiveComponentEnabled(overrides []aiplatformv1alpha1.ComponentValueOverride, chartName string) bool {
-	for _, ov := range overrides {
-		if ov.ComponentName != chartName {
-			continue
-		}
-		return ov.Enabled == nil || *ov.Enabled
-	}
-	return true
 }
 
 // AIWorkloadHandler serves AIWorkload CRUD endpoints.

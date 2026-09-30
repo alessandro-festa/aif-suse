@@ -50,6 +50,11 @@ type BundleClient interface {
 	// place. All secrets must share the same .Namespace; ApplyPullSecretBundle
 	// returns an error otherwise.
 	ApplyPullSecretBundle(ctx context.Context, secrets []*corev1.Secret) error
+	// ApplySecretBundle is ApplyPullSecretBundle without the SA-merge Job,
+	// for Secrets that are not image pull credentials (operator-generated
+	// keys). It emits a separate Bundle, `ai-gensecrets-...`, carrying the
+	// same owner labels.
+	ApplySecretBundle(ctx context.Context, secrets []*corev1.Secret) error
 }
 
 // BundleClientOptions configures a bundleClient instance.
@@ -121,6 +126,14 @@ const (
 )
 
 func (b *bundleClient) ApplyPullSecretBundle(ctx context.Context, secrets []*corev1.Secret) error {
+	return b.applySecretsBundle(ctx, "ApplyPullSecretBundle", "ai-pullsecrets", secrets, true)
+}
+
+func (b *bundleClient) ApplySecretBundle(ctx context.Context, secrets []*corev1.Secret) error {
+	return b.applySecretsBundle(ctx, "ApplySecretBundle", "ai-gensecrets", secrets, false)
+}
+
+func (b *bundleClient) applySecretsBundle(ctx context.Context, op, prefix string, secrets []*corev1.Secret, saMerge bool) error {
 	if len(secrets) == 0 {
 		return nil
 	}
@@ -129,12 +142,12 @@ func (b *bundleClient) ApplyPullSecretBundle(ctx context.Context, secrets []*cor
 	// Namespace manifest and ONE SA-merge Job scoped to that namespace.
 	ns := secrets[0].Namespace
 	if ns == "" {
-		return fmt.Errorf("ApplyPullSecretBundle: first secret has empty namespace")
+		return fmt.Errorf("%s: first secret has empty namespace", op)
 	}
 	secretNames := make([]string, 0, len(secrets))
 	for _, sec := range secrets {
 		if sec.Namespace != ns {
-			return fmt.Errorf("ApplyPullSecretBundle: mixed namespaces (%s vs %s); a Bundle ships one namespace", ns, sec.Namespace)
+			return fmt.Errorf("%s: mixed namespaces (%s vs %s); a Bundle ships one namespace", op, ns, sec.Namespace)
 		}
 		secretNames = append(secretNames, sec.Name)
 	}
@@ -182,16 +195,18 @@ func (b *bundleClient) ApplyPullSecretBundle(ctx context.Context, secrets []*cor
 	//    enumerates every SA in the namespace and patches imagePullSecrets
 	//    to include each of secretNames, preserving any pre-existing
 	//    entries. Mirrors mergeImagePullSecrets() on the local cluster.
-	saMergeYAML, err := buildSAMergeResources(ns, secretNames, b.opts.SAMergeImage)
-	if err != nil {
-		return fmt.Errorf("build SA-merge resources for ns %s: %w", ns, err)
+	if saMerge {
+		saMergeYAML, err := buildSAMergeResources(ns, secretNames, b.opts.SAMergeImage)
+		if err != nil {
+			return fmt.Errorf("build SA-merge resources for ns %s: %w", ns, err)
+		}
+		resources = append(resources, map[string]any{
+			"name":    fmt.Sprintf("%s-sa-merge.yaml", ns),
+			"content": saMergeYAML,
+		})
 	}
-	resources = append(resources, map[string]any{
-		"name":    fmt.Sprintf("%s-sa-merge.yaml", ns),
-		"content": saMergeYAML,
-	})
 
-	bundleName := pullSecretBundleName(b.opts.OwnerName, b.opts.ClusterID, b.opts.Namespace)
+	bundleName := secretsBundleName(prefix, b.opts.OwnerName, b.opts.ClusterID, b.opts.Namespace)
 	bundle := &unstructured.Unstructured{}
 	bundle.SetGroupVersionKind(bundleGVK)
 	bundle.SetName(bundleName)
@@ -285,7 +300,11 @@ func pullSecretReleaseName(name string) string {
 // truncated with a deterministic FNV-1a/base36 suffix so distinct namespaces
 // that share a long prefix don't collide on the same truncated name.
 func pullSecretBundleName(owner, clusterID, namespace string) string {
-	base := fmt.Sprintf("ai-pullsecrets-%s-%s", owner, clusterID)
+	return secretsBundleName("ai-pullsecrets", owner, clusterID, namespace)
+}
+
+func secretsBundleName(prefix, owner, clusterID, namespace string) string {
+	base := fmt.Sprintf("%s-%s-%s", prefix, owner, clusterID)
 	if namespace != "" {
 		base = base + "-" + namespace
 	}

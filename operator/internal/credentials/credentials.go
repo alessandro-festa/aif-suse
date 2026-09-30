@@ -62,6 +62,8 @@ const (
 	DefaultNvidiaBlueprintURL       = "https://helm.ngc.nvidia.com/nvidia/blueprint"
 	DefaultOpenshellURL             = "oci://ghcr.io/nvidia/openshell/helm-chart"
 	DefaultOpenshellWorkspaceURL    = "oci://ghcr.io/nvidia/openshell/openshell-workspace"
+	DefaultVolcanoURL               = "https://volcano-sh.github.io/helm-charts"
+	DefaultKyvernoURL               = "https://kyverno.github.io/kyverno/"
 )
 
 // ClusterRepo names align with pkg/aif-ui/services/app-collection.ts.
@@ -72,6 +74,9 @@ const (
 	ClusterRepoNvidiaBlueprint       = "nvidia-blueprints"
 	ClusterRepoOpenshell             = "openshell"
 	ClusterRepoOpenshellWorkspace    = "openshell-workspace"
+	// Volcano and Kyverno host optional NeMo Helix prerequisites.
+	ClusterRepoVolcano = "volcano-sh"
+	ClusterRepoKyverno = "kyverno"
 )
 
 // Provenance labels stamped on operator-created ClusterRepos. Single source of

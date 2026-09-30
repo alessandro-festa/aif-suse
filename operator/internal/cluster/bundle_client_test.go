@@ -464,3 +464,46 @@ func newBundleTestScheme(t *testing.T) *runtime.Scheme {
 	s.AddKnownTypeWithName(bundleListGVK, &unstructured.UnstructuredList{})
 	return s
 }
+
+// TestBundleClient_ApplySecretBundle_NoSAMerge guards that generated
+// (non-pull) secrets ship in their own ai-gensecrets Bundle, with the owner
+// labels the finalizer deletes by, and without the SA-merge Job that would
+// add them to every ServiceAccount's imagePullSecrets.
+func TestBundleClient_ApplySecretBundle_NoSAMerge(t *testing.T) {
+	scheme := newBundleTestScheme(t)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	bc := cluster.NewBundleClient(c, scheme, cluster.BundleClientOptions{
+		ClusterID:      "c-abc123",
+		FleetWorkspace: "fleet-default",
+		OwnerName:      "wl-x",
+		OwnerNamespace: "default",
+		Namespace:      "nemo-helix",
+	})
+	key := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "helix-key", Namespace: "nemo-helix"},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{"K": []byte("v")},
+	}
+	if err := bc.ApplySecretBundle(context.Background(), []*corev1.Secret{key}); err != nil {
+		t.Fatalf("ApplySecretBundle: %v", err)
+	}
+
+	var bundle unstructured.Unstructured
+	bundle.SetGroupVersionKind(bundleGVK)
+	if err := c.Get(context.Background(),
+		client.ObjectKey{Namespace: "fleet-default", Name: "ai-gensecrets-wl-x-c-abc123-nemo-helix"}, &bundle); err != nil {
+		t.Fatalf("get bundle: %v", err)
+	}
+	if bundle.GetLabels()["ai-factory.suse.com/owner-name"] != "wl-x" {
+		t.Errorf("owner-name label missing: %v", bundle.GetLabels())
+	}
+	resources, _, _ := unstructured.NestedSlice(bundle.Object, "spec", "resources")
+	if len(resources) != 2 {
+		t.Fatalf("want 2 resources (namespace + secret), got %d", len(resources))
+	}
+	for _, r := range resources {
+		if content, _ := r.(map[string]any)["content"].(string); strings.Contains(content, "kind: Job") {
+			t.Errorf("generated-secret bundle must not carry the SA-merge Job")
+		}
+	}
+}

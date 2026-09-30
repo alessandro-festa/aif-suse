@@ -73,6 +73,48 @@ spec:
                       description: ChartVersion is the semver chart version.
                       minLength: 1
                       type: string
+                    defaultEnabled:
+                      description: |-
+                        DefaultEnabled is whether the component is installed when the AIWorkload
+                        does not set componentValues[].enabled for it. Nil means true. Optional
+                        components (e.g. prerequisites only some users need) set it to false.
+                      type: boolean
+                    generatedSecrets:
+                      description: |-
+                        GeneratedSecrets are random-valued Secrets the operator creates in the
+                        component's namespace before the chart is installed. Values are generated
+                        once and never rotated, so charts that would otherwise generate a key with
+                        Helm lookup (which Fleet does not support) get a stable value.
+                      items:
+                        description: GeneratedSecret describes one operator-generated
+                          Secret with a single key.
+                        properties:
+                          bytes:
+                            default: 32
+                            description: |-
+                              Bytes is the number of random bytes. The stored value is their standard
+                              base64 encoding.
+                            maximum: 256
+                            minimum: 16
+                            type: integer
+                          key:
+                            description: Key is the data key holding the value.
+                            maxLength: 253
+                            pattern: ^[-._a-zA-Z0-9]+$
+                            type: string
+                          name:
+                            description: Name of the Secret in the component's namespace.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                     releaseName:
                       description: |-
                         ReleaseName optionally pins this component's Helm release name.
@@ -104,6 +146,7 @@ spec:
                       enum:
                       - suse
                       - nvidia
+                      - none
                       type: string
                   required:
                   - chartName
