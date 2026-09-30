@@ -95,17 +95,28 @@ export function diffComponentValues(
   return overrides;
 }
 
+// isComponentEnabled mirrors the operator's BlueprintComponent.EnabledFor: an
+// override's explicit enabled wins, otherwise the Blueprint's defaultEnabled
+// (unset means enabled).
+export function isComponentEnabled(
+  component: BlueprintComponent,
+  overrides: ComponentValueOverride[] = [],
+): boolean {
+  const override = overrides.find((o) => o.componentName === component.chartName);
+
+  return override?.enabled ?? component.defaultEnabled ?? true;
+}
+
 // seedComponentEnabled computes the starting per-component enabled state shown
 // in the Customize step, mirroring seedComponentValues: each component starts
-// enabled unless an existing override explicitly disabled it.
+// at its Blueprint default unless an existing override sets enabled.
 export function seedComponentEnabled(
   components: BlueprintComponent[],
   existing: ComponentValueOverride[] = [],
 ): Record<string, boolean> {
-  const overrideByName = new Map(existing.map((o) => [o.componentName, o]));
   const seed: Record<string, boolean> = {};
   for (const c of components) {
-    seed[c.chartName] = overrideByName.get(c.chartName)?.enabled ?? true;
+    seed[c.chartName] = isComponentEnabled(c, existing);
   }
   return seed;
 }

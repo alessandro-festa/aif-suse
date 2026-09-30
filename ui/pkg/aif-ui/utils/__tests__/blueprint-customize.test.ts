@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   deepMergeValues, deepDiffValues, seedComponentValues, diffComponentValues,
-  seedComponentEnabled, diffComponentOverrides,
+  seedComponentEnabled, diffComponentOverrides, isComponentEnabled,
   customizedComponentNames, resolveInitialFormState,
 } from '../blueprint-customize';
 import type { BlueprintComponent } from '../../types/blueprint-types';
@@ -144,6 +144,32 @@ describe('seedComponentEnabled', () => {
     const components = [comp('milvus'), comp('open-webui')];
     const existing = [{ componentName: 'milvus', enabled: false }];
     expect(seedComponentEnabled(components, existing)).toEqual({ milvus: false, 'open-webui': true });
+  });
+
+  it('seeds from defaultEnabled, which an existing override still wins over', () => {
+    const components = [{ ...comp('volcano'), defaultEnabled: false }, { ...comp('kyverno'), defaultEnabled: false }];
+    const existing = [{ componentName: 'kyverno', enabled: true }];
+    expect(seedComponentEnabled(components, existing)).toEqual({ volcano: false, kyverno: true });
+  });
+});
+
+describe('isComponentEnabled', () => {
+  it('treats an unset defaultEnabled as enabled', () => {
+    expect(isComponentEnabled(comp('milvus'))).toBe(true);
+  });
+
+  it('honours defaultEnabled false without an override', () => {
+    expect(isComponentEnabled({ ...comp('volcano'), defaultEnabled: false })).toBe(false);
+  });
+
+  it('ignores an override that only carries values', () => {
+    const c = { ...comp('volcano'), defaultEnabled: false };
+    expect(isComponentEnabled(c, [{ componentName: 'volcano', values: { a: 1 } }])).toBe(false);
+  });
+
+  it('lets an explicit override win in both directions', () => {
+    expect(isComponentEnabled({ ...comp('volcano'), defaultEnabled: false }, [{ componentName: 'volcano', enabled: true }])).toBe(true);
+    expect(isComponentEnabled(comp('milvus'), [{ componentName: 'milvus', enabled: false }])).toBe(false);
   });
 });
 

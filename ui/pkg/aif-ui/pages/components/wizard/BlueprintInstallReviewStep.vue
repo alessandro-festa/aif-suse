@@ -47,6 +47,7 @@ import { computed } from 'vue';
 import type { BlueprintComponent } from '../../../types/blueprint-types';
 import type { ComponentValueOverride } from '../../../types/aiworkload-types';
 import { useT } from '../../../composables/useT';
+import { isComponentEnabled } from '../../../utils/blueprint-customize';
 
 interface Props {
   workloadName:      string;
@@ -64,12 +65,12 @@ const props = defineProps<Props>();
 const t = useT();
 
 const excludedNames = computed(() => new Set(
-  (props.componentValues || []).filter((ov) => ov.enabled === false).map((ov) => ov.componentName),
+  props.components.filter((c) => !isComponentEnabled(c, props.componentValues)).map((c) => c.chartName),
 ));
 // customizedValues excludes entries with no values (only toggled enabled) and entries for an
 // excluded component — both already show up as the "Excluded" badge above, and re-listing an
 // excluded component here as "Customized" is misleading: it won't deploy, edited values or not.
-const customizedValues = computed(() => (props.componentValues || []).filter((ov) => ov.values !== undefined && ov.enabled !== false));
+const customizedValues = computed(() => (props.componentValues || []).filter((ov) => ov.values !== undefined && !excludedNames.value.has(ov.componentName)));
 </script>
 
 <style lang="scss" scoped>

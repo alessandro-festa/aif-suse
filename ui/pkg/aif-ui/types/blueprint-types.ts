@@ -1,4 +1,10 @@
-export type BlueprintComponentVendor = 'suse' | 'nvidia';
+export type BlueprintComponentVendor = 'suse' | 'nvidia' | 'none';
+
+export interface GeneratedSecret {
+  name:   string;
+  key:    string;
+  bytes?: number;
+}
 
 export interface BlueprintComponent {
   chartRepo:        string;
@@ -8,6 +14,8 @@ export interface BlueprintComponent {
   values?:          Record<string, any>;
   targetNamespace?: string;
   releaseName?:     string;
+  defaultEnabled?:  boolean;
+  generatedSecrets?: GeneratedSecret[];
 }
 
 // BlueprintOrigin (not BlueprintSource) to avoid collision with the existing

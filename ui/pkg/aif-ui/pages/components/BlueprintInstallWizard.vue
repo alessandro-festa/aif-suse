@@ -11,6 +11,7 @@ import InstallProgressModal, { type ClusterInstallProgress } from './wizard/Inst
 import { getBlueprint, blueprintCRName, slugifyBlueprintName } from '../../utils/blueprint-api';
 import { createAIWorkload, updateAIWorkload, listAIWorkloads, getRegistryCredentials } from '../../utils/operator-api';
 import { missingCredentialsForBlueprint, type RequiredCredential } from '../../utils/blueprint-preflight';
+import { isComponentEnabled } from '../../utils/blueprint-customize';
 import { crNameForCluster } from '../../utils/workload-name';
 import { useFleetGitConfigured } from '../../composables/useFleetGitConfigured';
 import type { Blueprint } from '../../types/blueprint-types';
@@ -61,10 +62,7 @@ const registryCreds = ref<any>(null);
 // requirement immediately, instead of freezing the mount-time component list.
 const missingCreds = computed(() => {
   if (!registryCreds.value) return [];
-  const enabledComponents = (blueprint.value?.spec.components || []).filter((c) => {
-    const override = componentValues.value.find((ov) => ov.componentName === c.chartName);
-    return override?.enabled !== false;
-  });
+  const enabledComponents = (blueprint.value?.spec.components || []).filter((c) => isComponentEnabled(c, componentValues.value));
   return missingCredentialsForBlueprint(enabledComponents, registryCreds.value);
 });
 const CRED_LABELS: Record<RequiredCredential, string> = {

@@ -11,7 +11,8 @@ export type RequiredCredential = 'applicationCollection' | 'suseRegistry' | 'nvi
  * Maps a blueprint component's `chartRepo` (a ClusterRepo name) to the
  * credential that must be configured for the operator to create that repo.
  * Mirrors the operator's Settings controller: the ClusterRepo names come from
- * internal/credentials/credentials.go, and both NVIDIA repos gate on the single
+ * internal/credentials/credentials.go (and the gated NGC team repos in
+ * internal/catalog/ngc_repos.go), and every NVIDIA repo gates on the single
  * NVIDIA credential.
  */
 export const REPO_CREDENTIAL: Record<string, RequiredCredential> = {
@@ -19,6 +20,7 @@ export const REPO_CREDENTIAL: Record<string, RequiredCredential> = {
   'suse-ai-registry':       'suseRegistry',
   nvidia:                   'nvidia',
   'nvidia-blueprints':      'nvidia',
+  'nvidia-nemo-helix':      'nvidia',
 };
 
 export function requiredCredentialForRepo(chartRepo: string): RequiredCredential | null {
