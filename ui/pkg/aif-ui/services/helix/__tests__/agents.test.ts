@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  chatWithDeployment, followDeploymentLogs, isSettledDeployment, natSummary, agentSummary, buildFabricConfig, fabricConfigProblem,
+  natSummary, agentSummary, agentDetails, buildFabricConfig, fabricConfigProblem,
 } from '../agents';
+import {
+  chatWithDeployment, followDeploymentLogs, isSettledDeployment, agentStatus,
+} from '../agent-deployments';
 import { listTraces, spanTree, type Span } from '../intake';
 import type { HelixInstance } from '../helix-client';
 
@@ -19,6 +22,7 @@ describe('agent deployments', () => {
     expect(isSettledDeployment('pending')).toBe(false);
     expect(isSettledDeployment('running')).toBe(true);
     expect(isSettledDeployment('failed')).toBe(true);
+    expect(isSettledDeployment('deleting')).toBe(false);
   });
 
   it('chats through the deployment route and accepts a JSON reply', async() => {
@@ -68,6 +72,51 @@ describe('agentSummary', () => {
   it('falls back to the NAT summary', () => {
     expect(agentSummary({ config: { workflow: { _type: 'react_agent' }, functions: { clock: {} }, llms: { llm: { model_name: 'm' } } } }))
       .toEqual({ kind: 'react_agent', tools: ['clock'], models: ['m'] });
+  });
+});
+
+describe('agentStatus', () => {
+  const of = (...s: string[]) => agentStatus(s.map(status => ({ status })));
+
+  it('ranks running over starting over deleting over failed', () => {
+    expect(of('failed', 'running', 'starting')).toBe('Healthy');
+    expect(of('failed', 'pending')).toBe('Deploying');
+    expect(of('failed', 'deleting')).toBe('Deleting');
+    expect(of('failed')).toBe('Failed');
+    expect(of()).toBe('No deployments');
+  });
+});
+
+describe('agentDetails', () => {
+  const rows = (a: Parameters<typeof agentDetails>[0]) => Object.fromEntries(agentDetails(a).map(r => [r.label, r.value]));
+
+  it('lists what a Fabric spec declares', () => {
+    expect(rows({
+      config_format: 'nemo-agents-spec-v1',
+      config:        {
+        default_harness: 'main',
+        harnesses:       { main: { kind: 'deepagents' } },
+        models:          { default: { provider: 'openai', model: 'default/qwen' } },
+        mcp:             { servers: { docs: { transport: 'streamable-http', url: 'http://docs/mcp' } } },
+        tools:           { blocked: ['shell'] },
+        runtime:         { max_turns: 8 },
+      },
+    })).toEqual({
+      'Default harness':     'main',
+      Harnesses:             'main (deepagents)',
+      Models:                'default: default/qwen via openai',
+      'System instructions': '— (harness default)',
+      'MCP servers':         'docs (streamable-http http://docs/mcp)',
+      Skills:                '—',
+      'Blocked tools':       'shell',
+      'Runtime limits':      '8 turns',
+    });
+  });
+
+  it('lists what a NAT workflow declares', () => {
+    expect(rows({ config: { workflow: { _type: 'react_agent', additional_instructions: 'Be brief.' }, llms: { llm: { model_name: 'm' } } } })).toEqual({
+      Workflow: 'react_agent', Models: 'm', Tools: '—', Instructions: 'Be brief.',
+    });
   });
 });
 

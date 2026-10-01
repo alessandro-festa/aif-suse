@@ -1,9 +1,6 @@
 // Helix agents: agent definitions (Fabric `nemo-agents-spec-v1`, legacy NAT
-// workflows), their deployments,
-// deployment logs (a REST tail, then an SSE stream resumed by Last-Event-ID)
-// and chat through the deployment's OpenAI-compatible route.
-import { helixFetch, helixList, helixRawFetch, readSse, type HelixInstance, type HelixListParams, type HelixPage } from './helix-client';
-import { streamChatAt, type ChatMessage, type ChatOptions, type ChatUsage } from './models';
+// workflows). Their deployments are in agent-deployments.ts.
+import { helixFetch, helixList, type HelixInstance, type HelixListParams, type HelixPage } from './helix-client';
 
 export interface HelixAgent {
   name:           string;
@@ -11,40 +8,12 @@ export interface HelixAgent {
   description?:   string | null;
   config:         Record<string, unknown>;
   config_format?: string | null;
+  id?:            string;
   created_at?:    string;
+  updated_at?:    string;
 }
 
-export interface AgentDeployment {
-  name:             string;
-  workspace:        string;
-  agent:            string;
-  status:           string;
-  deployment_mode?: string;
-  image?:           string | null;
-  endpoints?:       { name: string; url: string; protocol?: string }[];
-  error?:           string;
-  created_at?:      string;
-}
-
-export interface DeploymentMode { mode: string; enabled: boolean; requires_image: boolean }
-
-export interface DeploymentLogLine { timestamp?: string; message: string; offset?: number }
-
-export interface CreateDeploymentRequest {
-  agent:            string;
-  name?:            string;
-  deployment_mode?: string;
-  image?:           string;
-}
-
-// The agents backend maps runtime states onto pending | starting | running | failed
-const LIVE_TRANSITIONS = ['pending', 'starting'];
-
-export function isSettledDeployment(status: string | undefined): boolean {
-  return !LIVE_TRANSITIONS.includes(status || 'pending');
-}
-
-function agentsPath(workspace: string, rest: string): string {
+export function agentsPath(workspace: string, rest: string): string {
   return `/apis/agents/v2/workspaces/${ encodeURIComponent(workspace) }/${ rest }`;
 }
 
@@ -58,53 +27,6 @@ export function createAgent(inst: HelixInstance, workspace: string, body: { name
 
 export function deleteAgent(inst: HelixInstance, workspace: string, name: string): Promise<void> {
   return helixFetch<void>(inst, agentsPath(workspace, `agents/${ encodeURIComponent(name) }`), { method: 'DELETE' });
-}
-
-export function listDeployments(inst: HelixInstance, workspace: string, params?: HelixListParams): Promise<HelixPage<AgentDeployment>> {
-  return helixList<AgentDeployment>(inst, agentsPath(workspace, 'deployments'), params);
-}
-
-export function createDeployment(inst: HelixInstance, workspace: string, body: CreateDeploymentRequest): Promise<AgentDeployment> {
-  return helixFetch<AgentDeployment>(inst, agentsPath(workspace, 'deployments'), { method: 'POST', body: JSON.stringify(body) });
-}
-
-export function deleteDeployment(inst: HelixInstance, workspace: string, name: string): Promise<void> {
-  return helixFetch<void>(inst, agentsPath(workspace, `deployments/${ encodeURIComponent(name) }`), { method: 'DELETE' });
-}
-
-export async function listDeploymentModes(inst: HelixInstance, workspace: string): Promise<DeploymentMode[]> {
-  const res = await helixFetch<{ data: DeploymentMode[] }>(inst, agentsPath(workspace, 'deployment-modes'));
-  return res.data || [];
-}
-
-/** The last `tail` lines and the offset to resume the stream from. */
-export function deploymentLogs(inst: HelixInstance, workspace: string, name: string, tail = 200): Promise<{ data: DeploymentLogLine[]; next_offset?: number }> {
-  return helixFetch(inst, `${ agentsPath(workspace, `deployments/${ encodeURIComponent(name) }/logs`) }?tail=${ tail }`);
-}
-
-/** Follow new log lines from `offset` until the signal aborts or the stream ends. */
-export async function followDeploymentLogs(
-  inst: HelixInstance, workspace: string, name: string, offset: number | undefined,
-  onLine: (line: DeploymentLogLine) => void, signal: AbortSignal,
-): Promise<void> {
-  const res = await helixRawFetch(inst, agentsPath(workspace, `deployments/${ encodeURIComponent(name) }/logs/stream`), {
-    signal,
-    headers: { Accept: 'text/event-stream', ...(offset !== undefined ? { 'Last-Event-ID': String(offset) } : {}) },
-  });
-  await readSse(res, (ev) => {
-    try {
-      onLine(JSON.parse(ev.data));
-    } catch {
-      // Keepalives and malformed lines
-    }
-  }, signal);
-}
-
-export function chatWithDeployment(
-  inst: HelixInstance, workspace: string, deployment: string, messages: ChatMessage[], opts: ChatOptions,
-  onDelta: (text: string) => void, signal?: AbortSignal,
-): Promise<ChatUsage | null> {
-  return streamChatAt(inst, agentsPath(workspace, `deployments/${ encodeURIComponent(deployment) }/-/v1/chat/completions`), deployment, messages, opts, onDelta, signal);
 }
 
 /** Tools and LLMs a NAT workflow config declares, for the list summary. */
@@ -129,6 +51,43 @@ export function agentSummary(a: Pick<HelixAgent, 'config' | 'config_format'>): {
   const nat = natSummary(c);
 
   return { kind: nat.workflow, tools: nat.tools, models: nat.models };
+}
+
+export interface AgentDetailRow { label: string; value: string; mono?: boolean }
+
+/** What an agent's config declares, as label/value rows for the Details tab. */
+export function agentDetails(a: Pick<HelixAgent, 'config' | 'config_format'>): AgentDetailRow[] {
+  const c: Record<string, any> = a.config || {};
+  const list = (xs: string[]) => xs.join(', ') || '—';
+
+  if ((a.config_format || c.config_format) === FABRIC_FORMAT) {
+    const harnesses = Object.entries(c.harnesses || {}).map(([k, h]: [string, any]) => (h?.kind && h.kind !== k ? `${ k } (${ h.kind })` : k));
+    const models = Object.entries(c.models || {}).map(([k, m]: [string, any]) => `${ k }: ${ m?.model || '?' }${ m?.provider ? ` via ${ m.provider }` : '' }`);
+    const mcp = Object.entries(c.mcp?.servers || {}).map(([k, m]: [string, any]) => `${ k } (${ [m?.transport, m?.url].filter(Boolean).join(' ') || '?' })`);
+    const limits = [
+      c.runtime?.max_turns ? `${ c.runtime.max_turns } turns` : '',
+      c.runtime?.timeout_seconds ? `${ c.runtime.timeout_seconds } s` : '',
+    ].filter(Boolean);
+
+    return [
+      { label: 'Default harness', value: c.default_harness || '—', mono: true },
+      { label: 'Harnesses', value: list(harnesses), mono: true },
+      { label: 'Models', value: list(models), mono: true },
+      { label: 'System instructions', value: c.instructions?.system?.content || '— (harness default)' },
+      { label: 'MCP servers', value: list(mcp), mono: true },
+      { label: 'Skills', value: list(c.skills?.paths || []), mono: true },
+      { label: 'Blocked tools', value: list(c.tools?.blocked || []), mono: true },
+      { label: 'Runtime limits', value: list(limits) },
+    ];
+  }
+  const nat = natSummary(c);
+
+  return [
+    { label: 'Workflow', value: nat.workflow || '—', mono: true },
+    { label: 'Models', value: list(nat.models), mono: true },
+    { label: 'Tools', value: list(nat.tools), mono: true },
+    { label: 'Instructions', value: c.workflow?.additional_instructions || c.workflow?.system_prompt || '—' },
+  ];
 }
 
 // ── Guided agent form ───────────────────────────────────────────────────────
