@@ -189,6 +189,30 @@ export default [
     component: () => import('./pages/helix/HelixObservability.vue'),
     meta:      { product: PRODUCT, category: 'helix' }
   },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_FILESETS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/filesets`,
+    component: () => import('./pages/helix/HelixFilesets.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_JOBS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/jobs`,
+    component: () => import('./pages/helix/HelixJobs.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_SECRETS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/secrets`,
+    component: () => import('./pages/helix/HelixSecrets.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_WORKSPACES }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/workspaces`,
+    component: () => import('./pages/helix/HelixWorkspaces.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
 
   // About page
   {

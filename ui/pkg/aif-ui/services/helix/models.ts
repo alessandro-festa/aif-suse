@@ -99,8 +99,8 @@ export function listVirtualModels(inst: HelixInstance, workspace: string, params
 }
 
 /** Stores an API key in Helix's secret store; providers reference it by name. */
-export function createSecret(inst: HelixInstance, workspace: string, name: string, value: string): Promise<unknown> {
-  return helixFetch(inst, `/apis/secrets/v2/workspaces/${ ws(workspace) }/secrets`, { method: 'POST', body: JSON.stringify({ name, value }) });
+export function createSecret(inst: HelixInstance, workspace: string, name: string, value: string, description?: string): Promise<unknown> {
+  return helixFetch(inst, `/apis/secrets/v2/workspaces/${ ws(workspace) }/secrets`, { method: 'POST', body: JSON.stringify({ name, value, ...(description ? { description } : {}) }) });
 }
 
 /** Every page of a Helix list, up to `max` items. */
