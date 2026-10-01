@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { chatWithDeployment, followDeploymentLogs, isSettledDeployment, natSummary } from '../agents';
+import {
+  chatWithDeployment, followDeploymentLogs, isSettledDeployment, natSummary, agentSummary, buildFabricConfig, fabricConfigProblem,
+} from '../agents';
 import { listTraces, spanTree, type Span } from '../intake';
 import type { HelixInstance } from '../helix-client';
 
@@ -52,6 +54,60 @@ describe('agent deployments', () => {
       workflow: { _type: 'react_agent' }, functions: { wiki: {}, clock: {} }, llms: { llm: { model_name: 'default/qwen' } },
     })).toEqual({ workflow: 'react_agent', tools: ['wiki', 'clock'], models: ['default/qwen'] });
     expect(natSummary(undefined)).toEqual({ workflow: undefined, tools: [], models: [] });
+  });
+});
+
+describe('agentSummary', () => {
+  it('summarises a Fabric agent by harness, MCP servers and models', () => {
+    expect(agentSummary({
+      config_format: 'nemo-agents-spec-v1',
+      config:        { default_harness: 'deepagents', mcp: { servers: { docs: {} } }, models: { default: { model: 'default/qwen' } } },
+    })).toEqual({ kind: 'deepagents', tools: ['mcp:docs'], models: ['default/qwen'] });
+  });
+
+  it('falls back to the NAT summary', () => {
+    expect(agentSummary({ config: { workflow: { _type: 'react_agent' }, functions: { clock: {} }, llms: { llm: { model_name: 'm' } } } }))
+      .toEqual({ kind: 'react_agent', tools: ['clock'], models: ['m'] });
+  });
+});
+
+describe('buildFabricConfig', () => {
+  const form = {
+    name: 'triage', description: ' Sorts mail ', harness: 'deepagents' as const, model: 'default/qwen', temperature: 0, instructions: '  Be brief.  ',
+  };
+
+  it('builds a nemo-agents-spec-v1 config on the inference gateway', () => {
+    expect(buildFabricConfig(form)).toEqual({
+      config_format:   'nemo-agents-spec-v1',
+      name:            'triage',
+      description:     'Sorts mail',
+      default_harness: 'deepagents',
+      harnesses:       { deepagents: { kind: 'deepagents', settings: { deepagents: {} } } },
+      models:          {
+        default: {
+          provider: 'openai', model: 'default/qwen', base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', temperature: 0,
+        },
+      },
+      instructions: { system: { content: 'Be brief.', mode: 'replace' } },
+      environment:  { env: { INFERENCE_LOCAL_API_KEY: 'not-used' } },
+    });
+  });
+
+  it('leaves out blank instructions and description', () => {
+    const c = buildFabricConfig({ ...form, description: '', instructions: '   ' });
+
+    expect(c).not.toHaveProperty('instructions');
+    expect(c).not.toHaveProperty('description');
+    expect(fabricConfigProblem(c)).toBeNull();
+  });
+
+  it('catches what Helix would reject', () => {
+    const c = buildFabricConfig(form) as any;
+
+    expect(fabricConfigProblem({ ...c, config_format: 'nat-workflow-v1' })).toMatch(/config_format/);
+    expect(fabricConfigProblem({ ...c, default_harness: 'codex' })).toMatch(/not one of the harnesses/);
+    expect(fabricConfigProblem({ ...c, instructions: { system: { content: ' ' } } })).toMatch(/blank/);
+    expect(fabricConfigProblem(undefined)).toMatch(/mapping/);
   });
 });
 

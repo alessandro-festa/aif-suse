@@ -6,12 +6,21 @@ import { BadgeState }   from '@components/BadgeState';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import HelixContextBar from '../../components/helix/HelixContextBar.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
-import { listAll, toEntityName, type ChatMessage } from '../../services/helix/models';
+import {
+  listAll, listModels, toEntityName, type ChatMessage, type HelixModel,
+} from '../../services/helix/models';
 import {
   listAgents, createAgent, deleteAgent, listDeployments, createDeployment, deleteDeployment, listDeploymentModes,
-  deploymentLogs, followDeploymentLogs, chatWithDeployment, isSettledDeployment, natSummary,
-  type HelixAgent, type AgentDeployment, type DeploymentMode, type DeploymentLogLine,
+  deploymentLogs, followDeploymentLogs, chatWithDeployment, isSettledDeployment, agentSummary, buildFabricConfig, fabricConfigProblem,
+  AGENT_HARNESSES, FABRIC_FORMAT,
+  type AgentForm, type HelixAgent, type AgentDeployment, type DeploymentMode, type DeploymentLogLine,
 } from '../../services/helix/agents';
+import {
+  SANDBOX_POLICIES, DEFAULT_POLICY, POLICY_BINARIES, POLICY_FILE, RULE_ACCESS, buildCustomPolicy, ruleProblem, saveAgentPolicy, ethosFileset,
+  type PolicyRule, type SandboxPolicy,
+} from '../../services/helix/agent-policies';
+import { downloadFilesetFile } from '../../services/helix/files';
+import yaml from 'js-yaml';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -99,45 +108,128 @@ async function removeDeployment(d: AgentDeployment) {
 }
 
 // ── New agent ───────────────────────────────────────────────────────────────
-// A minimal NAT ReAct workflow; `inference.local` is the OpenShell sandbox's
-// route to the Helix inference gateway
-const NAT_TEMPLATE = {
-  functions: { clock: { _type: 'current_datetime' } },
-  llms:      {
-    llm: {
-      _type: 'openai', base_url: 'https://inference.local/v1', api_key: 'not-used', model_name: 'default/<model>', temperature: 0,
-    },
-  },
-  workflow: {
-    _type: 'react_agent', tool_names: ['clock'], llm_name: 'llm', verbose: false, parse_agent_response_max_retries: 3,
-  },
-};
+// The guided form builds a Fabric agent spec; Advanced shows it as editable
+// YAML, which then becomes what is saved. The sandbox policy is saved as
+// policy.yaml in the agent's ethos fileset, which Helix applies on deploy.
+const emptyForm = (): AgentForm => ({
+  name: '', description: '', harness: 'deepagents', model: '', temperature: 0, instructions: '',
+});
 
 const showCreate = ref(false);
-const newAgent   = ref({ name: '', description: '', configFormat: 'nat-workflow-v1' });
+const form       = ref<AgentForm>(emptyForm());
+const models     = ref<HelixModel[]>([]);
+const advanced   = ref(false);
 const newConfig  = ref<Record<string, unknown>>({});
 const editorKey  = ref(0);
 const saving     = ref(false);
 
-function openCreate() {
+const modelId = (m: HelixModel) => `${ m.workspace }/${ m.name }`;
+const harness = computed(() => AGENT_HARNESSES.find(h => h.value === form.value.harness));
+
+// Policy: a pre-baked one, custom rules, or (policyAsYaml) hand-edited YAML
+const policyChoice = ref(DEFAULT_POLICY);
+const rules        = ref<PolicyRule[]>([]);
+const policyAsYaml = ref(false);
+const policyDoc    = ref<SandboxPolicy>({});
+const policyKey    = ref(0);
+
+const preset = computed(() => SANDBOX_POLICIES.find(p => p.key === policyChoice.value));
+
+const policy = computed<SandboxPolicy>(() => {
+  if (policyAsYaml.value) return policyDoc.value;
+
+  return preset.value ? preset.value.policy : buildCustomPolicy(rules.value);
+});
+
+const policyProblem = computed(() => {
+  if (policyAsYaml.value || preset.value) return null;
+  if (!rules.value.length) return 'Add at least one rule, or pick a pre-baked policy.';
+
+  return rules.value.map(ruleProblem).find(Boolean) || null;
+});
+
+function addRule() {
+  rules.value.push({
+    host: '', port: 443, access: 'any', binaries: ['python'],
+  });
+}
+
+function togglePolicyYaml() {
+  if (policyAsYaml.value) {
+    if (!confirm('Go back to the policy picker? Your YAML edits are discarded.')) return;
+    policyAsYaml.value = false;
+
+    return;
+  }
+  policyDoc.value = JSON.parse(JSON.stringify(policy.value));
+  policyKey.value++;
+  policyAsYaml.value = true;
+}
+
+async function openCreate() {
   actionError.value = null;
   showCreate.value = true;
   current.value = null;
-  newAgent.value = { name: '', description: '', configFormat: 'nat-workflow-v1' };
-  newConfig.value = JSON.parse(JSON.stringify(NAT_TEMPLATE));
-  editorKey.value++;
+  advanced.value = false;
+  form.value = emptyForm();
+  policyChoice.value = DEFAULT_POLICY;
+  rules.value = [];
+  policyAsYaml.value = false;
+  try {
+    models.value = await listAll(p => listModels(selected.value!, workspace.value, p));
+    form.value.model = models.value[0] ? modelId(models.value[0]) : '';
+  } catch (e: any) {
+    models.value = [];
+    actionError.value = e?.message || 'Failed to list models';
+  }
 }
 
+function toggleAdvanced() {
+  if (advanced.value) {
+    if (!confirm('Go back to the form? Your YAML edits are discarded.')) return;
+    advanced.value = false;
+
+    return;
+  }
+  newConfig.value = buildFabricConfig({ ...form.value, name: toEntityName(form.value.name) });
+  editorKey.value++;
+  advanced.value = true;
+}
+
+const canSave = computed(() => !!toEntityName(form.value.name) && !saving.value && !policyProblem.value &&
+  (advanced.value || (!!form.value.model && !harness.value?.unavailable)));
+
 async function saveAgent() {
+  const inst = selected.value!;
+  const ws = workspace.value;
+  const name = toEntityName(form.value.name);
+  // The Name field wins over the YAML's name: Helix keys the agent by it
+  const config = advanced.value ? { ...newConfig.value, name } : buildFabricConfig({ ...form.value, name });
+  const problem = fabricConfigProblem(config);
+
+  if (problem) {
+    actionError.value = problem;
+
+    return;
+  }
   saving.value = true;
   actionError.value = null;
   try {
-    const a = await createAgent(selected.value!, workspace.value, {
-      name:   toEntityName(newAgent.value.name),
-      config: newConfig.value,
-      ...(newAgent.value.description ? { description: newAgent.value.description } : {}),
-      ...(newAgent.value.configFormat ? { config_format: newAgent.value.configFormat } : {}),
+    const a = await createAgent(inst, ws, {
+      name,
+      config,
+      config_format: FABRIC_FORMAT,
+      ...(form.value.description.trim() ? { description: form.value.description.trim() } : {}),
     });
+
+    // Always written, even for the default, so a policy.yaml left in an old
+    // fileset of the same name can't apply
+    try {
+      await saveAgentPolicy(inst, ws, name, policy.value);
+    } catch (e: any) {
+      await deleteAgent(inst, ws, name).catch(() => undefined);
+      throw new Error(`The agent was not created: saving its sandbox policy failed (${ e?.message || e }).`);
+    }
     showCreate.value = false;
     await loadAgents();
     openAgent(agents.value.find(x => x.name === a.name) || a);
@@ -151,6 +243,8 @@ async function saveAgent() {
 // ── Agent detail ────────────────────────────────────────────────────────────
 const current    = ref<HelixAgent | null>(null);
 const deployForm = ref({ name: '', mode: '', image: '' });
+// The agent's policy.yaml: undefined while loading, null when it has none
+const currentPolicy = ref<SandboxPolicy | null | undefined>(undefined);
 const deploying  = ref(false);
 
 const deployMode = computed(() => modes.value.find(m => m.mode === deployForm.value.mode));
@@ -167,6 +261,25 @@ function openAgent(a: HelixAgent) {
     image: prev?.image || '',
   };
   editorKey.value++;
+  void loadPolicy(a);
+}
+
+async function loadPolicy(a: HelixAgent) {
+  currentPolicy.value = undefined;
+  if (a.config_format !== FABRIC_FORMAT) {
+    currentPolicy.value = null;
+
+    return;
+  }
+  try {
+    const blob = await downloadFilesetFile(selected.value!, { workspace: workspace.value, fileset: ethosFileset(a.name) }, POLICY_FILE);
+    const doc = yaml.load(await blob.text()) as SandboxPolicy;
+
+    if (current.value?.name === a.name) currentPolicy.value = doc;
+  } catch {
+    // No ethos fileset or no policy.yaml: Helix generates the default
+    if (current.value?.name === a.name) currentPolicy.value = null;
+  }
 }
 
 async function deploy() {
@@ -352,7 +465,7 @@ onUnmounted(() => {
 
         <div class="toolbar mb-10">
           <p class="text-muted">
-            Agent definitions (NeMo Agent Toolkit workflows) and their running deployments.
+            NeMo Fabric agents (and older NeMo Agent Toolkit workflows) and their running deployments.
           </p>
           <div class="toolbar-actions">
             <button
@@ -393,7 +506,7 @@ onUnmounted(() => {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Workflow</th>
+              <th>Harness</th>
               <th>Tools</th>
               <th>Model</th>
               <th>Deployments</th>
@@ -420,11 +533,11 @@ onUnmounted(() => {
                 </div>
               </td>
               <td class="mono">
-                {{ natSummary(a.config).workflow || a.config_format || '—' }}
+                {{ agentSummary(a).kind || a.config_format || '—' }}
               </td>
-              <td>{{ natSummary(a.config).tools.join(', ') || '—' }}</td>
+              <td>{{ agentSummary(a).tools.join(', ') || '—' }}</td>
               <td class="mono">
-                {{ natSummary(a.config).models.join(', ') || '—' }}
+                {{ agentSummary(a).models.join(', ') || '—' }}
               </td>
               <td>
                 {{ deploymentsOf(a.name).filter(d => d.status === 'running').length }} running
@@ -449,29 +562,275 @@ onUnmounted(() => {
           v-if="showCreate"
           class="panel mb-20"
         >
-          <h3>New agent</h3>
+          <div class="toolbar mb-10">
+            <h3>New agent</h3>
+            <button
+              class="btn btn-sm role-link"
+              type="button"
+              @click="toggleAdvanced"
+            >
+              {{ advanced ? 'Back to the form' : 'Advanced: edit the YAML' }}
+            </button>
+          </div>
           <div class="form-grid mb-10">
             <LabeledInput
-              v-model:value="newAgent.name"
+              v-model:value="form.name"
               label="Name"
             />
             <LabeledInput
-              v-model:value="newAgent.configFormat"
-              label="Config format"
-            />
-            <LabeledInput
-              v-model:value="newAgent.description"
+              v-model:value="form.description"
               label="Description"
-              class="span-2"
             />
           </div>
-          <label class="text-muted">Agent config (YAML)</label>
-          <YamlEditor
-            :key="editorKey"
-            v-model:value="newConfig"
-            :as-object="true"
-            class="config-editor"
-          />
+
+          <template v-if="!advanced">
+            <div class="form-grid mb-10">
+              <div>
+                <label class="text-muted">Harness</label>
+                <select v-model="form.harness">
+                  <option
+                    v-for="h in AGENT_HARNESSES"
+                    :key="h.value"
+                    :value="h.value"
+                    :disabled="!!h.unavailable"
+                  >
+                    {{ h.label }}{{ h.unavailable ? ' (not available yet)' : '' }}
+                  </option>
+                </select>
+                <div class="text-muted small mt-5">
+                  {{ harness?.description }}
+                </div>
+              </div>
+              <div>
+                <label class="text-muted">Model</label>
+                <select
+                  v-model="form.model"
+                  :disabled="!models.length"
+                >
+                  <option
+                    v-if="!models.length"
+                    value=""
+                  >
+                    No models in {{ workspace }}
+                  </option>
+                  <option
+                    v-for="m in models"
+                    :key="modelId(m)"
+                    :value="modelId(m)"
+                  >
+                    {{ m.name }}
+                  </option>
+                </select>
+                <div class="text-muted small mt-5">
+                  Called through the Helix inference gateway.
+                </div>
+              </div>
+            </div>
+            <div
+              v-if="AGENT_HARNESSES.some(h => h.unavailable)"
+              class="text-muted small mb-10"
+            >
+              <div
+                v-for="h in AGENT_HARNESSES.filter(x => x.unavailable)"
+                :key="h.value"
+              >
+                {{ h.label }}: {{ h.unavailable }}
+              </div>
+            </div>
+
+            <div class="form-grid mb-10">
+              <div>
+                <label class="text-muted">Temperature: {{ form.temperature }}</label>
+                <input
+                  v-model.number="form.temperature"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.1"
+                  aria-label="Temperature"
+                >
+                <div class="text-muted small">
+                  0 keeps tool use predictable; raise it for more varied answers.
+                </div>
+              </div>
+            </div>
+
+            <label class="text-muted">System instructions (optional)</label>
+            <textarea
+              v-model="form.instructions"
+              rows="3"
+              placeholder="For example: you triage support emails. Answer with a category and one sentence of reasoning."
+            />
+            <div class="text-muted small mt-5">
+              Replaces the harness's default system prompt.
+            </div>
+          </template>
+
+          <template v-else>
+            <label class="text-muted">Agent config (YAML, {{ FABRIC_FORMAT }})</label>
+            <YamlEditor
+              :key="editorKey"
+              v-model:value="newConfig"
+              :as-object="true"
+              class="config-editor"
+            />
+            <div class="text-muted small mt-5">
+              The agent's name comes from the Name field.
+            </div>
+          </template>
+
+          <!-- ── Sandbox policy ────────────────────────────────────────── -->
+          <div class="toolbar mt-20 mb-10">
+            <h4>Sandbox policy</h4>
+            <button
+              class="btn btn-sm role-link"
+              type="button"
+              @click="togglePolicyYaml"
+            >
+              {{ policyAsYaml ? 'Back to the policy picker' : 'Edit the policy YAML' }}
+            </button>
+          </div>
+          <p class="text-muted small mb-10">
+            What the agent's sandbox may reach on the network. Everything else is blocked. Applies to every deployment of the agent that runs on OpenShell.
+          </p>
+
+          <template v-if="!policyAsYaml">
+            <div class="form-grid mb-10">
+              <div>
+                <label class="text-muted">Policy</label>
+                <select v-model="policyChoice">
+                  <option
+                    v-for="p in SANDBOX_POLICIES"
+                    :key="p.key"
+                    :value="p.key"
+                  >
+                    {{ p.label }}
+                  </option>
+                  <option value="custom">
+                    Custom rules
+                  </option>
+                </select>
+                <div class="text-muted small mt-5">
+                  {{ preset ? preset.description : 'Allow the hosts you list, for the programs you pick. The model gateway is always reachable.' }}
+                </div>
+              </div>
+            </div>
+
+            <template v-if="!preset">
+              <table
+                v-if="rules.length"
+                class="table mb-10"
+                aria-label="Policy rules"
+              >
+                <thead>
+                  <tr>
+                    <th>Host</th>
+                    <th>Port</th>
+                    <th>Access</th>
+                    <th>Programs</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(r, i) in rules"
+                    :key="i"
+                  >
+                    <td>
+                      <input
+                        v-model="r.host"
+                        type="text"
+                        placeholder="api.example.com"
+                        aria-label="Host"
+                      >
+                      <div
+                        v-if="r.host && ruleProblem(r)"
+                        class="text-error small"
+                      >
+                        {{ ruleProblem(r) }}
+                      </div>
+                    </td>
+                    <td class="col-port">
+                      <input
+                        v-model.number="r.port"
+                        type="number"
+                        min="1"
+                        max="65535"
+                        aria-label="Port"
+                      >
+                    </td>
+                    <td>
+                      <select
+                        v-model="r.access"
+                        aria-label="Access"
+                      >
+                        <option
+                          v-for="o in RULE_ACCESS"
+                          :key="o.value"
+                          :value="o.value"
+                        >
+                          {{ o.label }}
+                        </option>
+                      </select>
+                    </td>
+                    <td>
+                      <label
+                        v-for="b in POLICY_BINARIES"
+                        :key="b.key"
+                        class="tool"
+                      >
+                        <input
+                          v-model="r.binaries"
+                          type="checkbox"
+                          :value="b.key"
+                        >
+                        <span>{{ b.label }}</span>
+                      </label>
+                    </td>
+                    <td class="col-actions">
+                      <button
+                        class="btn btn-sm role-secondary"
+                        type="button"
+                        @click="rules.splice(i, 1)"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <button
+                class="btn btn-sm role-secondary mb-10"
+                type="button"
+                @click="addRule"
+              >
+                Add rule
+              </button>
+              <div class="text-muted small mb-10">
+                "Any traffic" passes the connection through untouched. The HTTP options inspect HTTPS requests so they can block methods; the program must then trust the sandbox's certificate authority, which Python and curl do.
+              </div>
+            </template>
+          </template>
+
+          <template v-else>
+            <YamlEditor
+              :key="policyKey"
+              v-model:value="policyDoc"
+              :as-object="true"
+              class="config-editor"
+            />
+            <div class="text-muted small mt-5">
+              An OpenShell policy. It must be complete, including filesystem_policy.
+            </div>
+          </template>
+
+          <Banner
+            v-if="policyProblem"
+            color="warning"
+          >
+            {{ policyProblem }}
+          </Banner>
+
           <div class="form-actions mt-10">
             <button
               class="btn role-secondary"
@@ -483,7 +842,7 @@ onUnmounted(() => {
             <button
               class="btn role-primary"
               type="button"
-              :disabled="!toEntityName(newAgent.name) || saving"
+              :disabled="!canSave"
               @click="saveAgent"
             >
               {{ saving ? 'Creating…' : 'Create' }}
@@ -622,6 +981,34 @@ onUnmounted(() => {
               editor-mode="VIEW_CODE"
               class="config-editor"
             />
+
+            <template v-if="current.config_format === FABRIC_FORMAT">
+              <h4>Sandbox policy</h4>
+              <div
+                v-if="currentPolicy === undefined"
+                class="text-muted"
+              >
+                Loading…
+              </div>
+              <div
+                v-else-if="currentPolicy === null"
+                class="text-muted"
+              >
+                No {{ POLICY_FILE }} in fileset {{ ethosFileset(current.name) }}: deployments get Helix's default, which allows only the model gateway.
+              </div>
+              <template v-else>
+                <div class="text-muted small mb-5">
+                  From {{ ethosFileset(current.name) }}/{{ POLICY_FILE }}. Changes apply to new deployments.
+                </div>
+                <YamlEditor
+                  :key="`policy-${ editorKey }`"
+                  :value="currentPolicy"
+                  :as-object="true"
+                  editor-mode="VIEW_CODE"
+                  class="config-editor"
+                />
+              </template>
+            </template>
           </div>
 
           <div
@@ -807,6 +1194,25 @@ onUnmounted(() => {
 }
 
 .config-editor { min-height: 260px; }
+
+.col-port { width: 100px; }
+
+.tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tool {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+
+  input { margin-top: 3px; }
+  .tool-desc { display: block; }
+}
 
 .transcript {
   max-height: 50vh;

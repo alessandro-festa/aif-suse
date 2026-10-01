@@ -1,4 +1,5 @@
-// Helix agents: agent definitions (e.g. NAT workflows), their deployments,
+// Helix agents: agent definitions (Fabric `nemo-agents-spec-v1`, legacy NAT
+// workflows), their deployments,
 // deployment logs (a REST tail, then an SSE stream resumed by Last-Event-ID)
 // and chat through the deployment's OpenAI-compatible route.
 import { helixFetch, helixList, helixRawFetch, readSse, type HelixInstance, type HelixListParams, type HelixPage } from './helix-client';
@@ -112,4 +113,87 @@ export function natSummary(config: Record<string, any> | undefined): { workflow?
   const tools = Object.keys(config?.functions || {});
   const models = Object.values(config?.llms || {}).map((l: any) => l?.model_name).filter(Boolean);
   return { workflow, tools, models };
+}
+
+/** Harness (or NAT workflow), tools (NAT functions or Fabric MCP servers) and models of an agent of either format, for the list summary. */
+export function agentSummary(a: Pick<HelixAgent, 'config' | 'config_format'>): { kind?: string; tools: string[]; models: string[] } {
+  const c: Record<string, any> = a.config || {};
+
+  if ((a.config_format || c.config_format) === FABRIC_FORMAT) {
+    return {
+      kind:   c.default_harness,
+      tools:  Object.keys(c.mcp?.servers || {}).map(n => `mcp:${ n }`),
+      models: Object.values(c.models || {}).map((m: any) => m?.model).filter(Boolean),
+    };
+  }
+  const nat = natSummary(c);
+
+  return { kind: nat.workflow, tools: nat.tools, models: nat.models };
+}
+
+// ── Guided agent form ───────────────────────────────────────────────────────
+// New agents are NeMo Fabric agents; Helix validates the spec on create and
+// compiles it to a Fabric config at deploy time
+
+export const FABRIC_FORMAT = 'nemo-agents-spec-v1';
+
+export type AgentHarness = 'deepagents' | 'claude' | 'codex' | 'hermes';
+
+/** `unavailable` says why a harness can't be picked yet. */
+export const AGENT_HARNESSES: { value: AgentHarness; label: string; description: string; unavailable?: string }[] = [
+  { value: 'deepagents', label: 'Deep Agents', description: 'LangChain Deep Agents: plans, keeps notes in files and calls tools. Runs on any OpenAI-compatible model.' },
+  {
+    value: 'claude', label: 'Claude Code', description: 'Anthropic\'s Claude Code CLI.', unavailable: 'Needs an Anthropic API key from an environment, which is not supported here yet.',
+  },
+  {
+    value: 'codex', label: 'Codex', description: 'OpenAI\'s Codex CLI.', unavailable: 'Needs an OpenAI API key from an environment, which is not supported here yet.',
+  },
+  {
+    value: 'hermes', label: 'Hermes', description: 'Nous Research Hermes agent.', unavailable: 'Needs the Hermes runtime, which the agent image does not include yet.',
+  },
+];
+
+export interface AgentForm {
+  name:         string;
+  description:  string;
+  harness:      AgentHarness;
+  model:        string; // `<workspace>/<model entity>`, as the inference gateway names it
+  temperature:  number;
+  instructions: string;
+}
+
+/**
+ * Fabric agent spec for the guided form. `inference.local` is the OpenShell
+ * sandbox's route to the Helix inference gateway, which needs no key; the
+ * harness still wants one in the named variable.
+ */
+export function buildFabricConfig(f: AgentForm): Record<string, unknown> {
+  const instructions = f.instructions.trim();
+
+  return {
+    config_format:   FABRIC_FORMAT,
+    name:            f.name,
+    ...(f.description.trim() ? { description: f.description.trim() } : {}),
+    default_harness: f.harness,
+    harnesses:       { [f.harness]: { kind: f.harness, settings: { [f.harness]: {} } } },
+    models:          {
+      default: {
+        provider: 'openai', model: f.model, base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', temperature: f.temperature,
+      },
+    },
+    ...(instructions ? { instructions: { system: { content: instructions, mode: 'replace' } } } : {}),
+    environment: { env: { INFERENCE_LOCAL_API_KEY: 'not-used' } },
+  };
+}
+
+/** Client-side checks that mirror Helix's spec validator; the first problem found, or null. */
+export function fabricConfigProblem(c: Record<string, any> | undefined): string | null {
+  if (!c || typeof c !== 'object') return 'The config must be a YAML mapping.';
+  if (c.config_format !== FABRIC_FORMAT) return `config_format must be ${ FABRIC_FORMAT }.`;
+  if (!c.name) return 'name is required.';
+  if (!c.default_harness) return 'default_harness is required.';
+  if (!c.harnesses?.[c.default_harness]) return `default_harness ${ c.default_harness } is not one of the harnesses.`;
+  if (c.instructions?.system && !String(c.instructions.system.content || '').trim()) return 'instructions.system.content must not be blank.';
+
+  return null;
 }
