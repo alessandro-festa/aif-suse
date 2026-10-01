@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  natSummary, agentSummary, agentDetails, buildFabricConfig, fabricConfigProblem,
+  natSummary, agentSummary, agentDetails, buildFabricConfig, fabricConfigProblem, withModel, mcpRowProblem,
 } from '../agents';
 import {
   chatWithDeployment, followDeploymentLogs, isSettledDeployment, agentStatus,
@@ -122,7 +122,7 @@ describe('agentDetails', () => {
 
 describe('buildFabricConfig', () => {
   const form = {
-    name: 'triage', description: ' Sorts mail ', harness: 'deepagents' as const, model: 'default/qwen', temperature: 0, instructions: '  Be brief.  ',
+    name: 'triage', description: ' Sorts mail ', harness: 'deepagents' as const, model: 'default/qwen', temperature: 0, instructions: '  Be brief.  ', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: null,
   };
 
   it('builds a nemo-agents-spec-v1 config on the inference gateway', () => {
@@ -157,6 +157,76 @@ describe('buildFabricConfig', () => {
     expect(fabricConfigProblem({ ...c, default_harness: 'codex' })).toMatch(/not one of the harnesses/);
     expect(fabricConfigProblem({ ...c, instructions: { system: { content: ' ' } } })).toMatch(/blank/);
     expect(fabricConfigProblem(undefined)).toMatch(/mapping/);
+    expect(fabricConfigProblem({ ...c, prompts: { system: 'x' } })).toMatch(/prompts/);
+    expect(fabricConfigProblem({ ...c, prompts: {} })).toBeNull();
+    expect(fabricConfigProblem({ ...c, mcp: { servers: { s: { transport: 'http', url: 'http://x' } } } })).toMatch(/transport/);
+    expect(fabricConfigProblem({ ...c, mcp: { servers: { s: { transport: 'sse', url: '' } } } })).toMatch(/url/);
+    expect(fabricConfigProblem({ ...c, mcp: { servers: { s: { transport: 'sse', url: 'http://x', env: { A: '1' } } } } })).toMatch(/stdio/);
+    expect(fabricConfigProblem({ ...c, mcp: { servers: { s: { transport: 'sse', url: 'http://x', allowed_tools: ['a'], blocked_tools: ['a'] } } } })).toMatch(/both/);
+    expect(fabricConfigProblem({ ...c, tools: { enabled: ['x'] } })).toMatch(/only accepts blocked/);
+    expect(fabricConfigProblem({ ...c, runtime: { max_turns: 0 } })).toMatch(/greater than 0/);
+    expect(fabricConfigProblem({ ...c, runtime: { max_turns: 2.5 } })).toMatch(/whole/);
+    expect(fabricConfigProblem({ ...c, telemetry: { provider: 'otel' } })).toMatch(/relay/);
+  });
+
+  it('adds MCP servers, blocked tools and runtime limits', () => {
+    const c = buildFabricConfig({
+      ...form,
+      mcpServers:     [{ name: ' docs ', transport: 'streamable-http', url: ' https://mcp.example.com/mcp ', args: '' }, { name: 'fs', transport: 'stdio', url: 'mcp-fs', args: ' --root  /workspace ' }],
+      blockedTools:   'execute, task  write_file',
+      maxTurns:       12,
+      timeoutSeconds: '',
+    }) as any;
+
+    expect(c.mcp).toEqual({
+      servers: {
+        docs: { transport: 'streamable-http', url: 'https://mcp.example.com/mcp' },
+        fs:   { transport: 'stdio', url: 'mcp-fs', args: ['--root', '/workspace'] },
+      },
+    });
+    expect(c.tools).toEqual({ blocked: ['execute', 'task', 'write_file'] });
+    expect(c.runtime).toEqual({ max_turns: 12 });
+    expect(fabricConfigProblem(c)).toBeNull();
+    expect(buildFabricConfig(form)).not.toHaveProperty('runtime');
+  });
+
+  it('checks MCP rows', () => {
+    const ok = {
+      name: 'docs', transport: 'sse' as const, url: 'https://mcp.example.com/sse', args: '',
+    };
+
+    expect(mcpRowProblem(ok)).toBeNull();
+    expect(mcpRowProblem({ ...ok, name: 'a b' })).toMatch(/name/);
+    expect(mcpRowProblem({ ...ok, url: 'mcp.example.com' })).toMatch(/http/);
+    expect(mcpRowProblem({ ...ok, transport: 'stdio', url: '' })).toMatch(/command/);
+    expect(mcpRowProblem({ ...ok, transport: 'stdio', url: 'mcp-fs' })).toBeNull();
+  });
+});
+
+describe('withModel', () => {
+  it('routes every Fabric model through the gateway, keeping temperature', () => {
+    const src = {
+      config_format: 'nemo-agents-spec-v1',
+      harnesses:     { deepagents: { kind: 'deepagents', model: { provider: 'nvidia', model: 'x', temperature: 0.5 } } },
+      models:        { default: { provider: 'nvidia', model: 'nemotron', api_key_env: 'NVIDIA_API_KEY', temperature: 0 } },
+      environment:   { workspace: './workspace', env: { A: '1' } },
+    };
+    const c = withModel(src, null, 'default/qwen');
+
+    expect(c.models.default).toEqual({
+      provider: 'openai', model: 'default/qwen', base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', temperature: 0,
+    });
+    expect(c.harnesses.deepagents.model.model).toBe('default/qwen');
+    expect(c.harnesses.deepagents.model.temperature).toBe(0.5);
+    expect(c.environment).toEqual({ workspace: './workspace', env: { A: '1', INFERENCE_LOCAL_API_KEY: 'not-used' } });
+    expect(src.models.default.model).toBe('nemotron');
+  });
+
+  it('swaps the NAT workflow LLM, or every LLM when the workflow names none', () => {
+    const nat = { workflow: { llm_name: 'a' }, llms: { a: { model_name: 'x' }, b: { model_name: 'y' } } };
+
+    expect(withModel(nat, 'nat-workflow-v1', 'm').llms).toEqual({ a: { model_name: 'm' }, b: { model_name: 'y' } });
+    expect(withModel({ llms: { a: {}, b: {} } }, undefined, 'm').llms).toEqual({ a: { model_name: 'm' }, b: { model_name: 'm' } });
   });
 });
 

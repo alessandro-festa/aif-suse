@@ -5,6 +5,7 @@ import { BadgeState }   from '@components/BadgeState';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import HelixContextBar from '../../components/helix/HelixContextBar.vue';
 import AgentCreatePanel from '../../components/helix/agents/AgentCreatePanel.vue';
+import AgentClonePanel from '../../components/helix/agents/AgentClonePanel.vue';
 import AgentChat from '../../components/helix/agents/AgentChat.vue';
 import AgentLogs from '../../components/helix/agents/AgentLogs.vue';
 import AgentDetails from '../../components/helix/agents/AgentDetails.vue';
@@ -13,6 +14,7 @@ import { listAll, toEntityName } from '../../services/helix/models';
 import {
   listAgents, deleteAgent, agentSummary, type HelixAgent,
 } from '../../services/helix/agents';
+import { deleteEthosFileset } from '../../services/helix/agent-sources';
 import {
   listDeployments, createDeployment, deleteDeployment, listDeploymentModes, isSettledDeployment, agentStatus, agentStatusColor,
   type AgentDeployment, type DeploymentMode,
@@ -85,6 +87,10 @@ async function removeAgent(a: HelixAgent) {
     await deleteAgent(selected.value!, workspace.value, a.name);
     if (current.value?.name === a.name) showAgent(null);
     await loadAgents();
+    // Helix keeps the agent's fileset; a new agent of the same name must not inherit it
+    await deleteEthosFileset(selected.value!, workspace.value, a.name).catch((e: any) => {
+      actionError.value = `Agent ${ a.name } is deleted, but its fileset ${ a.name }-ethos is not: ${ e?.message || e }`;
+    });
   } catch (e: any) {
     actionError.value = e?.message || `Failed to delete ${ a.name }`;
   }
@@ -101,17 +107,27 @@ async function removeDeployment(d: AgentDeployment) {
   }
 }
 
-// ── New agent ───────────────────────────────────────────────────────────────
-const showCreate = ref(false);
+// ── New agent, clone ────────────────────────────────────────────────────────
+const showCreate  = ref(false);
+const cloneSource = ref<HelixAgent | null>(null);
 
 function openCreate() {
   actionError.value = null;
   showAgent(null);
+  cloneSource.value = null;
   showCreate.value = true;
+}
+
+function openClone(a: HelixAgent) {
+  actionError.value = null;
+  showAgent(null);
+  showCreate.value = false;
+  cloneSource.value = a;
 }
 
 async function onCreated(name: string) {
   showCreate.value = false;
+  cloneSource.value = null;
   await loadAgents();
   showAgent(name);
 }
@@ -132,7 +148,10 @@ function showAgent(name: string | null, t: Tab = 'deployments') {
   if (query.agent !== vm.$route.query.agent || query.tab !== vm.$route.query.tab) {
     vm.$router.replace({ query }).catch(() => undefined);
   }
-  if (name) showCreate.value = false;
+  if (name) {
+    showCreate.value = false;
+    cloneSource.value = null;
+  }
 }
 
 const chatTarget = ref('');
@@ -188,6 +207,7 @@ async function deploy() {
 watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ workspace.value }`, (_key, prev) => {
   if (prev !== undefined) showAgent(null);
   showCreate.value = false;
+  cloneSource.value = null;
   deployPoll.stop();
   deployPoll.data.value = null;
   void loadAgents();
@@ -302,6 +322,13 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                 <button
                   class="btn btn-sm role-secondary"
                   type="button"
+                  @click="openClone(a)"
+                >
+                  Clone
+                </button>
+                <button
+                  class="btn btn-sm role-secondary ml-5"
+                  type="button"
                   @click="removeAgent(a)"
                 >
                   Delete
@@ -317,6 +344,15 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
           :workspace="workspace"
           @created="onCreated"
           @cancel="showCreate = false"
+        />
+        <AgentClonePanel
+          v-if="cloneSource && selected"
+          :key="cloneSource.name"
+          :inst="selected"
+          :workspace="workspace"
+          :agent="cloneSource"
+          @created="onCreated"
+          @cancel="cloneSource = null"
         />
 
         <!-- ── Agent detail ─────────────────────────────────────────────── -->

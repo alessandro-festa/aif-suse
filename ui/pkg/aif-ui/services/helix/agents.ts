@@ -112,13 +112,50 @@ export const AGENT_HARNESSES: { value: AgentHarness; label: string; description:
   },
 ];
 
+// The transports nemo-fabric accepts; Helix takes any string on create but
+// fails the deployment on others
+export const MCP_TRANSPORTS = ['streamable-http', 'sse', 'stdio'] as const;
+
+export type McpTransport = (typeof MCP_TRANSPORTS)[number];
+
+export interface McpServerRow {
+  name:      string;
+  transport: McpTransport;
+  url:       string; // the command, for stdio
+  args:      string; // space separated
+}
+
 export interface AgentForm {
-  name:         string;
-  description:  string;
-  harness:      AgentHarness;
-  model:        string; // `<workspace>/<model entity>`, as the inference gateway names it
-  temperature:  number;
-  instructions: string;
+  name:           string;
+  description:    string;
+  harness:        AgentHarness;
+  model:          string; // `<workspace>/<model entity>`, as the inference gateway names it
+  temperature:    number;
+  instructions:   string;
+  mcpServers:     McpServerRow[];
+  blockedTools:   string; // comma or space separated
+  maxTurns:       number | string | null; // '' or null when unset (v-model.number)
+  timeoutSeconds: number | string | null;
+}
+
+/** Model entry for `<workspace>/<model>` through the sandbox's inference.local route. */
+export function gatewayModel(model: string, temperature?: number): Record<string, unknown> {
+  return {
+    provider: 'openai', model, base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', ...(temperature === undefined ? {} : { temperature }),
+  };
+}
+
+const GATEWAY_ENV = { INFERENCE_LOCAL_API_KEY: 'not-used' };
+
+const words = (s: string) => s.split(/[\s,]+/).map(w => w.trim()).filter(Boolean);
+const positive = (v: unknown) => (v !== '' && v !== null && Number(v) > 0 ? Number(v) : undefined);
+
+export function mcpRowProblem(r: McpServerRow): string | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(r.name.trim())) return 'Give the server a name of letters, digits, - or _.';
+  if (!r.url.trim()) return r.transport === 'stdio' ? 'Enter the command that starts the server.' : 'Enter the server URL.';
+  if (r.transport !== 'stdio' && !/^https?:\/\/\S+$/.test(r.url.trim())) return 'The URL must start with http:// or https://.';
+
+  return null;
 }
 
 /**
@@ -128,6 +165,13 @@ export interface AgentForm {
  */
 export function buildFabricConfig(f: AgentForm): Record<string, unknown> {
   const instructions = f.instructions.trim();
+  const blocked = words(f.blockedTools);
+  const runtime = { max_turns: positive(f.maxTurns), timeout_seconds: positive(f.timeoutSeconds) };
+  const servers = Object.fromEntries(f.mcpServers.map(r => [r.name.trim(), {
+    transport: r.transport,
+    url:       r.url.trim(),
+    ...(r.args.trim() ? { args: r.args.trim().split(/\s+/) } : {}),
+  }]));
 
   return {
     config_format:   FABRIC_FORMAT,
@@ -135,14 +179,41 @@ export function buildFabricConfig(f: AgentForm): Record<string, unknown> {
     ...(f.description.trim() ? { description: f.description.trim() } : {}),
     default_harness: f.harness,
     harnesses:       { [f.harness]: { kind: f.harness, settings: { [f.harness]: {} } } },
-    models:          {
-      default: {
-        provider: 'openai', model: f.model, base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', temperature: f.temperature,
-      },
-    },
+    models:          { default: gatewayModel(f.model, f.temperature) },
     ...(instructions ? { instructions: { system: { content: instructions, mode: 'replace' } } } : {}),
-    environment: { env: { INFERENCE_LOCAL_API_KEY: 'not-used' } },
+    ...(f.mcpServers.length ? { mcp: { servers } } : {}),
+    ...(blocked.length ? { tools: { blocked } } : {}),
+    ...(runtime.max_turns || runtime.timeout_seconds ? { runtime: JSON.parse(JSON.stringify(runtime)) } : {}),
+    environment: { env: { ...GATEWAY_ENV } },
   };
+}
+
+/**
+ * A copy of a config with its model swapped for `<workspace>/<model>`. Fabric:
+ * every `models.*` entry goes through the gateway, keeping its temperature.
+ * NAT: the workflow's LLM, or every LLM when the workflow names none.
+ */
+export function withModel(config: Record<string, any>, format: string | null | undefined, model: string): Record<string, any> {
+  const c = JSON.parse(JSON.stringify(config || {}));
+
+  if ((format || c.config_format) === FABRIC_FORMAT) {
+    const models = c.models && Object.keys(c.models).length ? c.models : { default: {} };
+
+    c.models = Object.fromEntries(Object.entries(models).map(([k, m]: [string, any]) => [k, { ...gatewayModel(model, m?.temperature ?? undefined), ...(m?.settings && Object.keys(m.settings).length ? { settings: m.settings } : {}) }]));
+    // A harness-level model would override models.default
+    for (const h of Object.values<any>(c.harnesses || {})) {
+      if (h?.model) h.model = { ...gatewayModel(model, h.model.temperature ?? undefined) };
+    }
+    c.environment = { ...(c.environment || {}), env: { ...(c.environment?.env || {}), ...GATEWAY_ENV } };
+
+    return c;
+  }
+  const llms = c.llms || {};
+  const target = c.workflow?.llm_name && llms[c.workflow.llm_name] ? [c.workflow.llm_name] : Object.keys(llms);
+
+  for (const k of target) llms[k] = { ...llms[k], model_name: model };
+
+  return c;
 }
 
 /** Client-side checks that mirror Helix's spec validator; the first problem found, or null. */
@@ -153,6 +224,25 @@ export function fabricConfigProblem(c: Record<string, any> | undefined): string 
   if (!c.default_harness) return 'default_harness is required.';
   if (!c.harnesses?.[c.default_harness]) return `default_harness ${ c.default_harness } is not one of the harnesses.`;
   if (c.instructions?.system && !String(c.instructions.system.content || '').trim()) return 'instructions.system.content must not be blank.';
+  // Helix stores an empty prompts mapping on every agent; only content fails
+  if (c.prompts && Object.keys(c.prompts).length) return 'prompts is not supported by Fabric; use instructions.system.';
+  for (const [n, m] of Object.entries<any>(c.mcp?.servers || {})) {
+    if (!MCP_TRANSPORTS.includes(m?.transport)) return `mcp.servers.${ n }.transport must be one of ${ MCP_TRANSPORTS.join(', ') }.`;
+    if (!String(m.url || '').trim()) return `mcp.servers.${ n }.url is required.`;
+    if (m.env && Object.keys(m.env).length && m.transport !== 'stdio') return `mcp.servers.${ n }.env is only allowed with stdio.`;
+    const both = (m.allowed_tools || []).filter((t: string) => (m.blocked_tools || []).includes(t));
+
+    if (both.length) return `mcp.servers.${ n }: ${ both.join(', ') } is both allowed and blocked.`;
+  }
+  if (c.tools && Object.keys(c.tools).some(k => k !== 'blocked')) return 'tools only accepts blocked.';
+  if (c.tools?.blocked && (!Array.isArray(c.tools.blocked) || c.tools.blocked.some((t: unknown) => typeof t !== 'string'))) return 'tools.blocked must be a list of tool names.';
+  for (const k of ['max_turns', 'timeout_seconds']) {
+    const v = c.runtime?.[k];
+
+    if (v !== undefined && v !== null && !(Number(v) > 0)) return `runtime.${ k } must be greater than 0.`;
+  }
+  if (c.runtime?.max_turns && !Number.isInteger(Number(c.runtime.max_turns))) return 'runtime.max_turns must be a whole number.';
+  if (c.telemetry?.provider && c.telemetry.provider !== 'relay') return 'telemetry.provider must be relay.';
 
   return null;
 }

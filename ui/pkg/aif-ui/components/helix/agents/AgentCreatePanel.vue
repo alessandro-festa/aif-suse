@@ -1,9 +1,11 @@
 <script lang="ts" setup>
-// New Fabric agent: the guided form builds a nemo-agents-spec-v1 config;
-// Advanced shows it as editable YAML, which then becomes what is saved. The
-// sandbox policy is saved as policy.yaml in the agent's ethos fileset, which
-// Helix applies on deploy.
-import { ref, computed, onMounted } from 'vue';
+// New agent, from one of five sources. Form builds a nemo-agents-spec-v1
+// config (Advanced shows it as editable YAML, which then becomes what is
+// saved); Upload folder, GitHub and Sample bring their own. Fabric agents get
+// an `{agent}-ethos` fileset holding their files and the sandbox policy
+// (policy.yaml), which Helix applies on deploy. From traces registers a
+// config-less agent under a name seen in Intake.
+import { ref, computed, onMounted, watch } from 'vue';
 import YamlEditor from '@shell/components/YamlEditor';
 import { Banner }       from '@components/Banner';
 import { LabeledInput } from '@components/Form/LabeledInput';
@@ -11,21 +13,32 @@ import type { HelixInstance } from '../../../services/helix/helix-client';
 import {
   listAll, listModels, toEntityName, type HelixModel,
 } from '../../../services/helix/models';
+import { listSecrets, formatBytes, type HelixSecret } from '../../../services/helix/system';
 import {
-  createAgent, deleteAgent, buildFabricConfig, fabricConfigProblem, AGENT_HARNESSES, FABRIC_FORMAT, type AgentForm,
+  buildFabricConfig, fabricConfigProblem, mcpRowProblem, agentSummary, AGENT_HARNESSES, MCP_TRANSPORTS, FABRIC_FORMAT, type AgentForm,
 } from '../../../services/helix/agents';
 import {
-  SANDBOX_POLICIES, DEFAULT_POLICY, POLICY_BINARIES, RULE_ACCESS, buildCustomPolicy, ruleProblem, saveAgentPolicy,
+  SANDBOX_POLICIES, DEFAULT_POLICY, POLICY_BINARIES, POLICY_FILE, RULE_ACCESS, buildCustomPolicy, ruleProblem, policyFile,
   type PolicyRule, type SandboxPolicy,
 } from '../../../services/helix/agent-policies';
+import {
+  createAgentWithFileset, createAgentFromGitHub, createTraceAgent, readAgentFolder, unregisteredTraceAgents,
+  parseGitHubRef, gitHubAgentName, gitHubLabel, sampleAgentConfig, sampleAgentName, agentSlug,
+  SAMPLE_AGENTS, UPLOAD_LIMITS, OrphanFilesetError, type AgentFolder,
+} from '../../../services/helix/agent-sources';
 
 const props = defineProps<{ inst: HelixInstance; workspace: string }>();
 const emit = defineEmits<{ created: [name: string]; cancel: [] }>();
 
-const error = ref<string | null>(null);
+type Source = 'form' | 'upload' | 'github' | 'sample' | 'traces';
+
+const SOURCES: [Source, string][] = [['form', 'Form'], ['upload', 'Upload folder'], ['github', 'GitHub'], ['sample', 'Sample'], ['traces', 'From traces']];
+
+const source = ref<Source>('form');
+const error  = ref<string | null>(null);
 
 const emptyForm = (): AgentForm => ({
-  name: '', description: '', harness: 'deepagents', model: '', temperature: 0, instructions: '',
+  name: '', description: '', harness: 'deepagents', model: '', temperature: 0, instructions: '', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: '',
 });
 
 const form       = ref<AgentForm>(emptyForm());
@@ -37,6 +50,83 @@ const saving     = ref(false);
 
 const modelId = (m: HelixModel) => `${ m.workspace }/${ m.name }`;
 const harness = computed(() => AGENT_HARNESSES.find(h => h.value === form.value.harness));
+
+function addMcpServer() {
+  form.value.mcpServers.push({
+    name: '', transport: 'streamable-http', url: '', args: '',
+  });
+}
+
+const mcpProblem = computed(() => form.value.mcpServers.map(mcpRowProblem).find(Boolean) ||
+  (new Set(form.value.mcpServers.map(r => r.name.trim())).size < form.value.mcpServers.length ? 'Two MCP servers have the same name.' : null));
+
+// ── Upload folder ───────────────────────────────────────────────────────────
+const folder      = ref<AgentFolder | null>(null);
+const folderError = ref<string | null>(null);
+const folderPolicy = computed(() => !!folder.value?.files.some(f => f.path === POLICY_FILE));
+
+async function onFolderPicked(e: Event) {
+  const list = Array.from((e.target as HTMLInputElement).files || []);
+
+  folder.value = null;
+  folderError.value = null;
+  if (!list.length) return;
+  try {
+    folder.value = await readAgentFolder(list.map(f => ({ path: (f as any).webkitRelativePath || f.name, body: f })));
+  } catch (err: any) {
+    folderError.value = err?.message || String(err);
+  }
+}
+
+// ── GitHub ──────────────────────────────────────────────────────────────────
+const ghInput  = ref('');
+const ghToken  = ref('');
+const secrets  = ref<HelixSecret[]>([]);
+const ghRef    = computed(() => parseGitHubRef(ghInput.value));
+
+// ── Sample ──────────────────────────────────────────────────────────────────
+const sampleKey  = ref(SAMPLE_AGENTS[0].key);
+const sample     = computed(() => SAMPLE_AGENTS.find(s => s.key === sampleKey.value)!);
+const sampleName = ref(sampleAgentName(SAMPLE_AGENTS[0].key));
+
+watch(sampleKey, (k) => {
+  sampleName.value = sampleAgentName(k);
+});
+
+// ── From traces ─────────────────────────────────────────────────────────────
+const traceNames   = ref<string[] | null>(null); // null while loading
+const traceName    = ref('');
+const tracesError  = ref<string | null>(null);
+
+watch(source, async(s) => {
+  error.value = null;
+  if (s === 'github' && !secrets.value.length) {
+    secrets.value = await listAll(p => listSecrets(props.inst, props.workspace, p)).catch(() => []);
+  }
+  if (s === 'traces' && traceNames.value === null) {
+    try {
+      traceNames.value = await unregisteredTraceAgents(props.inst, props.workspace);
+      traceName.value = traceNames.value[0] || '';
+    } catch (e: any) {
+      traceNames.value = [];
+      tracesError.value = e?.message || 'Failed to read traces';
+    }
+  }
+});
+
+// The Name field, or the source's default (shown as its placeholder)
+const defaultName = computed(() => {
+  switch (source.value) {
+    case 'upload': return folder.value ? agentSlug(String(folder.value.config.name || '')) : '';
+    case 'github': return ghRef.value ? gitHubAgentName(ghRef.value) : '';
+    case 'sample': return sampleName.value;
+    default:       return '';
+  }
+});
+const agentName = computed(() => (source.value === 'traces' ? traceName.value : toEntityName(form.value.name) || defaultName.value));
+
+// "Replace and create" is armed for the name that hit a leftover fileset
+const replaceFor = ref<string | null>(null);
 
 // Policy: a pre-baked one, custom rules, or (policyAsYaml) hand-edited YAML
 const policyChoice = ref(DEFAULT_POLICY);
@@ -53,8 +143,11 @@ const policy = computed<SandboxPolicy>(() => {
   return preset.value ? preset.value.policy : buildCustomPolicy(rules.value);
 });
 
+/** Whether this source takes its policy from the picker. */
+const pickPolicy = computed(() => source.value === 'form' || source.value === 'sample' || (source.value === 'upload' && !!folder.value && !folderPolicy.value));
+
 const policyProblem = computed(() => {
-  if (policyAsYaml.value || preset.value) return null;
+  if (!pickPolicy.value || policyAsYaml.value || preset.value) return null;
   if (!rules.value.length) return 'Add at least one rule, or pick a pre-baked policy.';
 
   return rules.value.map(ruleProblem).find(Boolean) || null;
@@ -99,42 +192,63 @@ function toggleAdvanced() {
   advanced.value = true;
 }
 
-const canSave = computed(() => !!toEntityName(form.value.name) && !saving.value && !policyProblem.value &&
-  (advanced.value || (!!form.value.model && !harness.value?.unavailable)));
+const canSave = computed(() => {
+  if (saving.value || !agentName.value || policyProblem.value) return false;
+  switch (source.value) {
+    case 'form':   return advanced.value || (!!form.value.model && !harness.value?.unavailable && !mcpProblem.value);
+    case 'upload': return !!folder.value;
+    case 'github': return !!ghRef.value;
+    case 'sample': return !!form.value.model;
+    default:       return true;
+  }
+});
 
-async function saveAgent() {
+async function create(name: string, replaceOrphan: boolean) {
   const inst = props.inst;
   const ws = props.workspace;
-  const name = toEntityName(form.value.name);
-  // The Name field wins over the YAML's name: Helix keys the agent by it
-  const config = advanced.value ? { ...newConfig.value, name } : buildFabricConfig({ ...form.value, name });
-  const problem = fabricConfigProblem(config);
+  const policyFiles = pickPolicy.value ? [policyFile(policy.value)] : [];
 
-  if (problem) {
-    error.value = problem;
+  switch (source.value) {
+    case 'form': {
+      const config = advanced.value ? { ...newConfig.value, name } : buildFabricConfig({ ...form.value, name });
+      const problem = fabricConfigProblem(config);
 
-    return;
+      if (problem) throw new Error(problem);
+
+      // policy.yaml is always written, even for the default, so the fileset is
+      // the agent's own
+      return createAgentWithFileset(inst, ws, {
+        name, description: form.value.description.trim() || undefined, config, files: policyFiles, replaceOrphan,
+      });
+    }
+    case 'upload':
+      return createAgentWithFileset(inst, ws, {
+        name, config: folder.value!.config, files: [...folder.value!.files, ...policyFiles], replaceOrphan,
+      });
+    case 'github':
+      return createAgentFromGitHub(inst, ws, {
+        name, ref: ghRef.value!, tokenSecret: ghToken.value || undefined, replaceOrphan,
+      });
+    case 'sample':
+      return createAgentWithFileset(inst, ws, {
+        name, config: sampleAgentConfig(sample.value.yaml, form.value.model), files: policyFiles, replaceOrphan,
+      });
+    default:
+      return createTraceAgent(inst, ws, name);
   }
+}
+
+async function saveAgent() {
+  const name = agentName.value;
+
   saving.value = true;
   error.value = null;
   try {
-    const a = await createAgent(inst, ws, {
-      name,
-      config,
-      config_format: FABRIC_FORMAT,
-      ...(form.value.description.trim() ? { description: form.value.description.trim() } : {}),
-    });
+    const a = await create(name, replaceFor.value === name);
 
-    // Always written, even for the default, so a policy.yaml left in an old
-    // fileset of the same name can't apply
-    try {
-      await saveAgentPolicy(inst, ws, name, policy.value);
-    } catch (e: any) {
-      await deleteAgent(inst, ws, name).catch(() => undefined);
-      throw new Error(`The agent was not created: saving its sandbox policy failed (${ e?.message || e }).`);
-    }
     emit('created', a.name);
   } catch (e: any) {
+    if (e instanceof OrphanFilesetError) replaceFor.value = name;
     error.value = e?.message || 'Failed to create the agent';
   } finally {
     saving.value = false;
@@ -153,6 +267,7 @@ async function saveAgent() {
     <div class="toolbar mb-10">
       <h3>New agent</h3>
       <button
+        v-if="source === 'form'"
         class="btn btn-sm role-link"
         type="button"
         @click="toggleAdvanced"
@@ -160,18 +275,37 @@ async function saveAgent() {
         {{ advanced ? 'Back to the form' : 'Advanced: edit the YAML' }}
       </button>
     </div>
-    <div class="form-grid mb-10">
+
+    <div class="tabs mb-20">
+      <button
+        v-for="s in SOURCES"
+        :key="s[0]"
+        type="button"
+        :class="['tab', { active: source === s[0] }]"
+        @click="source = s[0]"
+      >
+        {{ s[1] }}
+      </button>
+    </div>
+
+    <div
+      v-if="source !== 'traces'"
+      class="form-grid mb-10"
+    >
       <LabeledInput
         v-model:value="form.name"
         label="Name"
+        :placeholder="defaultName || undefined"
       />
       <LabeledInput
+        v-if="source === 'form'"
         v-model:value="form.description"
         label="Description"
       />
     </div>
 
-    <template v-if="!advanced">
+    <!-- ── Form ──────────────────────────────────────────────────── -->
+    <template v-if="source === 'form' && !advanced">
       <div class="form-grid mb-10">
         <div>
           <label class="text-muted">Harness</label>
@@ -249,12 +383,132 @@ async function saveAgent() {
         rows="3"
         placeholder="For example: you triage support emails. Answer with a category and one sentence of reasoning."
       />
-      <div class="text-muted small mt-5">
+      <div class="text-muted small mt-5 mb-10">
         Replaces the harness's default system prompt.
+      </div>
+
+      <h4 class="mt-20 mb-10">
+        MCP servers
+      </h4>
+      <table
+        v-if="form.mcpServers.length"
+        class="table mb-10"
+        aria-label="MCP servers"
+      >
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Transport</th>
+            <th>URL or command</th>
+            <th>Arguments</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(r, i) in form.mcpServers"
+            :key="i"
+          >
+            <td>
+              <input
+                v-model="r.name"
+                type="text"
+                placeholder="docs"
+                aria-label="Server name"
+              >
+              <div
+                v-if="(r.name || r.url) && mcpRowProblem(r)"
+                class="text-error small"
+              >
+                {{ mcpRowProblem(r) }}
+              </div>
+            </td>
+            <td>
+              <select
+                v-model="r.transport"
+                aria-label="Transport"
+              >
+                <option
+                  v-for="t in MCP_TRANSPORTS"
+                  :key="t"
+                  :value="t"
+                >
+                  {{ t }}
+                </option>
+              </select>
+            </td>
+            <td>
+              <input
+                v-model="r.url"
+                type="text"
+                :placeholder="r.transport === 'stdio' ? 'mcp-server-fetch' : 'https://mcp.example.com/mcp'"
+                aria-label="URL or command"
+              >
+            </td>
+            <td>
+              <input
+                v-model="r.args"
+                type="text"
+                :disabled="r.transport !== 'stdio'"
+                :placeholder="r.transport === 'stdio' ? '--flag value' : 'stdio only'"
+                aria-label="Arguments"
+              >
+            </td>
+            <td class="col-actions">
+              <button
+                class="btn btn-sm role-secondary"
+                type="button"
+                @click="form.mcpServers.splice(i, 1)"
+              >
+                Remove
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <button
+        class="btn btn-sm role-secondary mb-10"
+        type="button"
+        @click="addMcpServer"
+      >
+        Add MCP server
+      </button>
+      <div class="text-muted small mb-10">
+        A remote server's host must be allowed by the sandbox policy below. A stdio command must exist in the agent image.
+      </div>
+
+      <h4 class="mt-20 mb-10">
+        Tools and limits
+      </h4>
+      <div class="form-grid mb-10">
+        <div>
+          <LabeledInput
+            v-model:value="form.blockedTools"
+            label="Blocked tools (optional)"
+            placeholder="execute, write_file"
+          />
+          <div class="text-muted small mt-5">
+            The harness refuses these when the model calls them.
+          </div>
+        </div>
+        <div class="form-grid">
+          <LabeledInput
+            v-model:value.number="form.maxTurns"
+            label="Max turns"
+            type="number"
+            min="1"
+          />
+          <LabeledInput
+            v-model:value.number="form.timeoutSeconds"
+            label="Timeout (seconds)"
+            type="number"
+            min="1"
+          />
+        </div>
       </div>
     </template>
 
-    <template v-else>
+    <template v-else-if="source === 'form'">
       <label class="text-muted">Agent config (YAML, {{ FABRIC_FORMAT }})</label>
       <YamlEditor
         :key="editorKey"
@@ -267,156 +521,318 @@ async function saveAgent() {
       </div>
     </template>
 
-    <!-- ── Sandbox policy ────────────────────────────────────────── -->
-    <div class="toolbar mt-20 mb-10">
-      <h4>Sandbox policy</h4>
-      <button
-        class="btn btn-sm role-link"
-        type="button"
-        @click="togglePolicyYaml"
+    <!-- ── Upload folder ─────────────────────────────────────────── -->
+    <template v-else-if="source === 'upload'">
+      <label class="text-muted">Agent folder</label>
+      <input
+        type="file"
+        webkitdirectory
+        multiple
+        aria-label="Agent folder"
+        @change="onFolderPicked"
       >
-        {{ policyAsYaml ? 'Back to the policy picker' : 'Edit the policy YAML' }}
-      </button>
-    </div>
-    <p class="text-muted small mb-10">
-      What the agent's sandbox may reach on the network. Everything else is blocked. Applies to every deployment of the agent that runs on OpenShell.
-    </p>
+      <div class="text-muted small mt-5 mb-10">
+        A folder with an agent.yaml ({{ FABRIC_FORMAT }}) at its top, plus skills and other files it uses. Up to {{ UPLOAD_LIMITS.files }} files and {{ formatBytes(UPLOAD_LIMITS.bytes) }}; caches, .git and binaries are skipped.
+      </div>
+      <Banner
+        v-if="folderError"
+        color="error"
+      >
+        {{ folderError }}
+      </Banner>
+      <div
+        v-if="folder"
+        class="summary mb-10"
+      >
+        <div>
+          <b>{{ folder.config.name || '(no name)' }}</b>: {{ folder.files.length }} files, {{ formatBytes(folder.bytes) }}{{ folder.skipped ? `, ${ folder.skipped } skipped` : '' }}
+        </div>
+        <div class="text-muted small">
+          Harness {{ agentSummary({ config: folder.config, config_format: FABRIC_FORMAT }).kind || '—' }} · model {{ agentSummary({ config: folder.config, config_format: FABRIC_FORMAT }).models.join(', ') || '—' }}
+        </div>
+        <div
+          v-if="folderPolicy"
+          class="text-muted small"
+        >
+          The folder's policy.yaml is the sandbox policy.
+        </div>
+      </div>
+    </template>
 
-    <template v-if="!policyAsYaml">
+    <!-- ── GitHub ────────────────────────────────────────────────── -->
+    <template v-else-if="source === 'github'">
       <div class="form-grid mb-10">
         <div>
-          <label class="text-muted">Policy</label>
-          <select v-model="policyChoice">
-            <option
-              v-for="p in SANDBOX_POLICIES"
-              :key="p.key"
-              :value="p.key"
-            >
-              {{ p.label }}
+          <LabeledInput
+            v-model:value="ghInput"
+            label="Repository"
+            placeholder="owner/repo@ref#path/to/agent"
+          />
+          <div class="text-muted small mt-5">
+            {{ ghInput && !ghRef ? 'Use owner/repo, a github.com URL, or a /tree/<ref>/<path> URL.' : (ghRef ? gitHubLabel(ghRef) : 'The directory must hold an agent.yaml.') }}
+          </div>
+        </div>
+        <div>
+          <label class="text-muted">Token secret</label>
+          <select v-model="ghToken">
+            <option value="">
+              None (public repository)
             </option>
-            <option value="custom">
-              Custom rules
+            <option
+              v-for="s in secrets"
+              :key="s.name"
+              :value="s.name"
+            >
+              {{ s.name }}
             </option>
           </select>
           <div class="text-muted small mt-5">
-            {{ preset ? preset.description : 'Allow the hosts you list, for the programs you pick. The model gateway is always reachable.' }}
+            A workspace secret with a GitHub token. It stays on the server.
           </div>
         </div>
       </div>
+      <div class="text-muted small mb-10">
+        Helix mirrors the directory at the commit the ref points to now; the agent's config is read from its agent.yaml. The sandbox policy is the repository's policy.yaml, or Helix's default (inference only). The Files service must be able to reach api.github.com.
+      </div>
+    </template>
 
-      <template v-if="!preset">
-        <table
-          v-if="rules.length"
-          class="table mb-10"
-          aria-label="Policy rules"
-        >
-          <thead>
-            <tr>
-              <th>Host</th>
-              <th>Port</th>
-              <th>Access</th>
-              <th>Programs</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(r, i) in rules"
-              :key="i"
+    <!-- ── Sample ────────────────────────────────────────────────── -->
+    <template v-else-if="source === 'sample'">
+      <div class="form-grid mb-10">
+        <div>
+          <label class="text-muted">Sample</label>
+          <select v-model="sampleKey">
+            <option
+              v-for="s in SAMPLE_AGENTS"
+              :key="s.key"
+              :value="s.key"
             >
-              <td>
-                <input
-                  v-model="r.host"
-                  type="text"
-                  placeholder="api.example.com"
-                  aria-label="Host"
-                >
-                <div
-                  v-if="r.host && ruleProblem(r)"
-                  class="text-error small"
-                >
-                  {{ ruleProblem(r) }}
-                </div>
-              </td>
-              <td class="col-port">
-                <input
-                  v-model.number="r.port"
-                  type="number"
-                  min="1"
-                  max="65535"
-                  aria-label="Port"
-                >
-              </td>
-              <td>
-                <select
-                  v-model="r.access"
-                  aria-label="Access"
-                >
-                  <option
-                    v-for="o in RULE_ACCESS"
-                    :key="o.value"
-                    :value="o.value"
-                  >
-                    {{ o.label }}
-                  </option>
-                </select>
-              </td>
-              <td>
-                <label
-                  v-for="b in POLICY_BINARIES"
-                  :key="b.key"
-                  class="tool"
-                >
-                  <input
-                    v-model="r.binaries"
-                    type="checkbox"
-                    :value="b.key"
-                  >
-                  <span>{{ b.label }}</span>
-                </label>
-              </td>
-              <td class="col-actions">
-                <button
-                  class="btn btn-sm role-secondary"
-                  type="button"
-                  @click="rules.splice(i, 1)"
-                >
-                  Remove
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <button
-          class="btn btn-sm role-secondary mb-10"
-          type="button"
-          @click="addRule"
+              {{ s.label }}
+            </option>
+          </select>
+          <div class="text-muted small mt-5">
+            {{ sample.description }}
+          </div>
+        </div>
+        <div>
+          <label class="text-muted">Model</label>
+          <select
+            v-model="form.model"
+            :disabled="!models.length"
+          >
+            <option
+              v-if="!models.length"
+              value=""
+            >
+              No models in {{ workspace }}
+            </option>
+            <option
+              v-for="m in models"
+              :key="modelId(m)"
+              :value="modelId(m)"
+            >
+              {{ m.name }}
+            </option>
+          </select>
+          <div class="text-muted small mt-5">
+            Replaces the sample's model. Traces go to this workspace's Intake.
+          </div>
+        </div>
+      </div>
+      <div class="text-muted small mb-10">
+        From NVIDIA NeMo Helix, Apache-2.0.
+      </div>
+    </template>
+
+    <!-- ── From traces ───────────────────────────────────────────── -->
+    <template v-else>
+      <p class="text-muted small mb-10">
+        Agents that send traces to this workspace's Intake under a name no agent is registered with. Registering the name groups its traces under an agent. It has no config, so it can't be deployed or chatted with.
+      </p>
+      <Banner
+        v-if="tracesError"
+        color="error"
+      >
+        {{ tracesError }}
+      </Banner>
+      <div
+        v-else-if="traceNames === null"
+        class="text-muted"
+      >
+        Reading traces…
+      </div>
+      <div
+        v-else-if="!traceNames.length"
+        class="text-muted"
+      >
+        Every agent name in the newest 1000 traces is registered.
+      </div>
+      <label
+        v-for="n in traceNames || []"
+        :key="n"
+        class="tool mb-5"
+      >
+        <input
+          v-model="traceName"
+          type="radio"
+          :value="n"
         >
-          Add rule
+        <span class="mono">{{ n }}</span>
+      </label>
+    </template>
+
+    <!-- ── Sandbox policy ────────────────────────────────────────── -->
+    <template v-if="pickPolicy">
+      <div class="toolbar mt-20 mb-10">
+        <h4>Sandbox policy</h4>
+        <button
+          class="btn btn-sm role-link"
+          type="button"
+          @click="togglePolicyYaml"
+        >
+          {{ policyAsYaml ? 'Back to the policy picker' : 'Edit the policy YAML' }}
         </button>
-        <div class="text-muted small mb-10">
-          "Any traffic" passes the connection through untouched. The HTTP options inspect HTTPS requests so they can block methods; the program must then trust the sandbox's certificate authority, which Python and curl do.
+      </div>
+      <p class="text-muted small mb-10">
+        What the agent's sandbox may reach on the network. Everything else is blocked. Applies to every deployment of the agent that runs on OpenShell.
+      </p>
+
+      <template v-if="!policyAsYaml">
+        <div class="form-grid mb-10">
+          <div>
+            <label class="text-muted">Policy</label>
+            <select v-model="policyChoice">
+              <option
+                v-for="p in SANDBOX_POLICIES"
+                :key="p.key"
+                :value="p.key"
+              >
+                {{ p.label }}
+              </option>
+              <option value="custom">
+                Custom rules
+              </option>
+            </select>
+            <div class="text-muted small mt-5">
+              {{ preset ? preset.description : 'Allow the hosts you list, for the programs you pick. The model gateway is always reachable.' }}
+            </div>
+          </div>
+        </div>
+
+        <template v-if="!preset">
+          <table
+            v-if="rules.length"
+            class="table mb-10"
+            aria-label="Policy rules"
+          >
+            <thead>
+              <tr>
+                <th>Host</th>
+                <th>Port</th>
+                <th>Access</th>
+                <th>Programs</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(r, i) in rules"
+                :key="i"
+              >
+                <td>
+                  <input
+                    v-model="r.host"
+                    type="text"
+                    placeholder="api.example.com"
+                    aria-label="Host"
+                  >
+                  <div
+                    v-if="r.host && ruleProblem(r)"
+                    class="text-error small"
+                  >
+                    {{ ruleProblem(r) }}
+                  </div>
+                </td>
+                <td class="col-port">
+                  <input
+                    v-model.number="r.port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    aria-label="Port"
+                  >
+                </td>
+                <td>
+                  <select
+                    v-model="r.access"
+                    aria-label="Access"
+                  >
+                    <option
+                      v-for="o in RULE_ACCESS"
+                      :key="o.value"
+                      :value="o.value"
+                    >
+                      {{ o.label }}
+                    </option>
+                  </select>
+                </td>
+                <td>
+                  <label
+                    v-for="b in POLICY_BINARIES"
+                    :key="b.key"
+                    class="tool"
+                  >
+                    <input
+                      v-model="r.binaries"
+                      type="checkbox"
+                      :value="b.key"
+                    >
+                    <span>{{ b.label }}</span>
+                  </label>
+                </td>
+                <td class="col-actions">
+                  <button
+                    class="btn btn-sm role-secondary"
+                    type="button"
+                    @click="rules.splice(i, 1)"
+                  >
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <button
+            class="btn btn-sm role-secondary mb-10"
+            type="button"
+            @click="addRule"
+          >
+            Add rule
+          </button>
+          <div class="text-muted small mb-10">
+            "Any traffic" passes the connection through untouched. The HTTP options inspect HTTPS requests so they can block methods; the program must then trust the sandbox's certificate authority, which Python and curl do.
+          </div>
+        </template>
+      </template>
+
+      <template v-else>
+        <YamlEditor
+          :key="policyKey"
+          v-model:value="policyDoc"
+          :as-object="true"
+          class="config-editor"
+        />
+        <div class="text-muted small mt-5">
+          An OpenShell policy. It must be complete, including filesystem_policy.
         </div>
       </template>
     </template>
 
-    <template v-else>
-      <YamlEditor
-        :key="policyKey"
-        v-model:value="policyDoc"
-        :as-object="true"
-        class="config-editor"
-      />
-      <div class="text-muted small mt-5">
-        An OpenShell policy. It must be complete, including filesystem_policy.
-      </div>
-    </template>
-
     <Banner
-      v-if="policyProblem"
+      v-if="policyProblem || (source === 'form' && !advanced && mcpProblem)"
       color="warning"
     >
-      {{ policyProblem }}
+      {{ policyProblem || mcpProblem }}
     </Banner>
 
     <div class="form-actions mt-10">
@@ -433,7 +849,7 @@ async function saveAgent() {
         :disabled="!canSave"
         @click="saveAgent"
       >
-        {{ saving ? 'Creating…' : 'Create' }}
+        {{ saving ? 'Creating…' : (replaceFor && replaceFor === agentName ? 'Replace and create' : 'Create') }}
       </button>
     </div>
   </div>
@@ -489,6 +905,34 @@ async function saveAgent() {
   cursor: pointer;
 
   input { margin-top: 3px; }
+}
+
+.mono { font-family: monospace; }
+
+.summary {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 8px 16px;
+  color: var(--muted);
+  cursor: pointer;
+
+  &.active {
+    color: var(--body-text);
+    border-bottom-color: var(--primary);
+  }
 }
 
 .small { font-size: 13px; }

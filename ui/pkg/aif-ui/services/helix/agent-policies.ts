@@ -5,8 +5,6 @@
 // The pre-baked policies are copies of build/helix-fabric-agent/policies/*.yaml
 // (a test keeps them equal).
 import yaml from 'js-yaml';
-import { ensureFileset, uploadFilesetFile } from './files';
-import type { HelixInstance } from './helix-client';
 
 export type SandboxPolicy = Record<string, any>;
 
@@ -136,10 +134,7 @@ export function buildCustomPolicy(rules: PolicyRule[]): SandboxPolicy {
   })));
 }
 
-/** Writes the policy to the agent's ethos fileset, creating the fileset if needed. */
-export async function saveAgentPolicy(inst: HelixInstance, workspace: string, agent: string, policy: SandboxPolicy): Promise<void> {
-  const fileset = ethosFileset(agent);
-
-  await ensureFileset(inst, workspace, fileset, `Agent files for ${ agent }`);
-  await uploadFilesetFile(inst, { workspace, fileset }, POLICY_FILE, new Blob([yaml.dump(policy)], { type: 'application/yaml' }));
+/** The policy as the ethos fileset's policy.yaml. */
+export function policyFile(policy: SandboxPolicy): { path: string; body: Blob } {
+  return { path: POLICY_FILE, body: new Blob([yaml.dump(policy)], { type: 'application/yaml' }) };
 }

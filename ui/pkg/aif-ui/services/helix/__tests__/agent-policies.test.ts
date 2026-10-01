@@ -1,20 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import yaml from 'js-yaml';
 import {
-  SANDBOX_POLICIES, buildCustomPolicy, ruleProblem, saveAgentPolicy,
+  SANDBOX_POLICIES, buildCustomPolicy, ruleProblem, policyFile,
 } from '../agent-policies';
-import type { HelixInstance } from '../helix-client';
-
-const inst: HelixInstance = {
-  workloadName: 'h', workloadNamespace: 'h-system', displayName: 'h', blueprintName: 'b', blueprintVersion: '1',
-  phase: 'Running', clusterId: 'local', namespace: 'nemo-helix', releaseName: 'nemo-helix', service: 'nemo-helix-api', port: 8080,
-};
-const BASE = '/k8s/clusters/local/api/v1/namespaces/nemo-helix/services/http:nemo-helix-api:8080/proxy';
 const POLICY_DIR = resolve(__dirname, '../../../../../../build/helix-fabric-agent/policies');
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('SANDBOX_POLICIES', () => {
   it.each(SANDBOX_POLICIES.map(p => [p.key, p.policy]))('%s matches build/helix-fabric-agent/policies', (key, policy) => {
@@ -58,21 +49,11 @@ describe('buildCustomPolicy', () => {
   });
 });
 
-describe('saveAgentPolicy', () => {
-  it('creates the ethos fileset and uploads policy.yaml', async() => {
-    const fetchMock = vi.fn(async(url: string) => new Response(
-      url.endsWith('/filesets') ? '{"detail":"exists"}' : '{"file_ref":"default/triage-ethos#policy.yaml"}',
-      { status: url.endsWith('/filesets') ? 409 : 200 },
-    ));
+describe('policyFile', () => {
+  it('dumps the policy as policy.yaml', async() => {
+    const f = policyFile(SANDBOX_POLICIES[3].policy);
 
-    vi.stubGlobal('fetch', fetchMock);
-    await saveAgentPolicy(inst, 'default', 'triage', SANDBOX_POLICIES[3].policy);
-    const [create, upload] = fetchMock.mock.calls as unknown as [string, RequestInit][];
-
-    expect(create[0]).toBe(`${ BASE }/apis/files/v2/workspaces/default/filesets`);
-    expect(JSON.parse(String(create[1].body)).name).toBe('triage-ethos');
-    expect(upload[0]).toBe(`${ BASE }/apis/files/v2/workspaces/default/filesets/triage-ethos/-/policy.yaml`);
-    expect(upload[1].method).toBe('PUT');
-    expect(yaml.load(await (upload[1].body as Blob).text())).toEqual(SANDBOX_POLICIES[3].policy);
+    expect(f.path).toBe('policy.yaml');
+    expect(yaml.load(await f.body.text())).toEqual(SANDBOX_POLICIES[3].policy);
   });
 });
