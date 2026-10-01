@@ -47,6 +47,7 @@ as `inference-only.yaml`.
 | `anthropic.yaml` | `api.anthropic.com:443` for the claude CLI and Python |
 | `openai.yaml` | `api.openai.com:443` for the codex CLI and Python |
 | `github-readonly.yaml` | GET/HEAD on `api.github.com` and `raw.githubusercontent.com` for curl and Python |
+| `rancher.yaml` | `rancher.cattle-system:443` (the in-cluster Rancher Service) for Python, as a raw tunnel (`tls: skip`) with `allowed_ips` for private addresses |
 
 Things to know when writing one:
 

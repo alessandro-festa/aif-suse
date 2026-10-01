@@ -1,0 +1,174 @@
+diff --git a/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployment_logs.py b/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployment_logs.py
+index 47bc7bc..04daaa5 100644
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployment_logs.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployment_logs.py
+@@ -34,13 +34,14 @@ import re
+ from collections.abc import AsyncIterator, Awaitable, Callable
+ from datetime import UTC, datetime
+ from pathlib import Path
++from typing import Any
+ 
+ from fastapi import APIRouter, Depends, HTTPException, Query, Request
+ from fastapi.responses import StreamingResponse
+ from nemo_agents_plugin.api.v2._perms import DeploymentPerms
+ from nemo_agents_plugin.api.v2.dependencies import get_entity_client
+ from nemo_agents_plugin.authz import scope
+-from nemo_agents_plugin.entities import AgentDeployment
++from nemo_agents_plugin.entities import AgentDeployment, is_container_deployment_mode
+ from nemo_agents_plugin.runner.registry import get_runner_backend
+ from nemo_helix_plugin.authz import CallerKind, path_rule
+ from nemo_helix_plugin.entity_client import NemoEntitiesClient, NemoEntityNotFoundError
+@@ -117,6 +118,82 @@ async def _resolve_log_path(
+     raise HTTPException(status_code=404, detail=f"No log channel available for {name!r}.")
+ 
+ 
++# AIF dev patch: a container-mode deployment on an OpenShell executor logs inside
++# its sandbox, not to a file on this host, so read it through the backend. Line
++# numbers stand in for byte offsets (next_offset and the stream's ids).
++_SANDBOX_BACKENDS: dict[str, Any] = {}
++
++
++async def _sandbox_log_source(
++    workspace: str,
++    name: str,
++    entity_client: NemoEntitiesClient,
++) -> tuple[Any, str] | None:
++    """``(openshell backend, plugin deployment name)`` for a sandboxed deployment, else None."""
++    try:
++        dep = await entity_client.get(AgentDeployment, name=name, workspace=workspace)
++    except NemoEntityNotFoundError as exc:
++        raise HTTPException(
++            status_code=404,
++            detail=f"Deployment {name!r} not found in workspace {workspace!r}.",
++        ) from exc
++    if not is_container_deployment_mode(dep.deployment_mode):
++        return None
++    from nemo_agents_plugin.config import AgentsConfig
++    from nemo_agents_plugin.runner.deployments_backend import (
++        _executor_entry,
++        _resolve_executor_name,
++        executor_for_mode,
++    )
++
++    executor = executor_for_mode(AgentsConfig.get().deployments, dep.deployment_mode)
++    entry = _executor_entry(_resolve_executor_name(executor))
++    if entry is None or entry.backend != "openshell":
++        return None
++    backend = _SANDBOX_BACKENDS.get(entry.name)
++    if backend is None:
++        from nemo_deployments_plugin.backends.registry import BACKEND_CLASSES
++        from nemo_helix_plugin.sdk_provider import get_async_platform_sdk
++
++        backend = BACKEND_CLASSES["openshell"](get_async_platform_sdk(as_service="agents", internal=True), entry.config)
++        _SANDBOX_BACKENDS[entry.name] = backend
++    return backend, dep.plugin_deployment or dep.name
++
++
++async def _stream_sandbox_lines(
++    backend: Any,
++    workspace: str,
++    name: str,
++    start_line: int | None,
++    is_disconnected: Callable[[], Awaitable[bool]],
++) -> AsyncIterator[str]:
++    """SSE events for new sandbox log lines; each ``id:`` is the line number to resume after."""
++    poll_interval = 2.0
++    keepalive_interval = 15.0
++    line_no = start_line
++    last_keepalive = asyncio.get_running_loop().time()
++    while not await is_disconnected():
++        read = await backend.read_serve_log(
++            workspace=workspace, name=name, after_line=line_no, tail=0 if line_no is None else 500
++        )
++        if read is not None:
++            lines, total = read
++            if line_no is None or total < line_no:
++                line_no = total if line_no is None else 0  # first connect: from EOF; restarted: from the top
++                continue
++            for line in lines:
++                line_no += 1
++                yield f"id: {line_no}\ndata: {json.dumps(_parse_line(line).model_dump())}\n\n"
++            if lines:
++                last_keepalive = asyncio.get_running_loop().time()
++                continue
++        now = asyncio.get_running_loop().time()
++        if now - last_keepalive >= keepalive_interval:
++            yield f": keepalive {datetime.now(UTC).isoformat()}\n\n"
++            last_keepalive = now
++        await asyncio.sleep(poll_interval)
++
++
+ _TAIL_READ_BLOCK = 8192
+ 
+ 
+@@ -163,6 +240,13 @@ async def get_deployment_logs(
+     entity_client: NemoEntitiesClient = Depends(get_entity_client),
+ ) -> DeploymentLogsResponse:
+     """Return the most recent *tail* lines from the deployment's log file."""
++    source = await _sandbox_log_source(workspace, name, entity_client)
++    if source is not None:
++        read = await source[0].read_serve_log(workspace=workspace, name=source[1], tail=tail)
++        if read is None:
++            raise HTTPException(status_code=404, detail=f"Deployment {name!r} hasn't produced any log output yet.")
++        parsed = [_parse_line(line) for line in read[0]]
++        return DeploymentLogsResponse(data=parsed, total_lines=len(parsed), next_offset=read[1])
+     path = await _resolve_log_path(workspace, name, entity_client)
+     raw_lines, end_offset = await asyncio.to_thread(_read_tail, path, tail)
+     parsed = [_parse_line(line) for line in raw_lines]
+@@ -261,8 +345,15 @@ async def stream_deployment_logs(
+     entity_client: NemoEntitiesClient = Depends(get_entity_client),
+ ) -> StreamingResponse:
+     """SSE tail-follow of the deployment's log file; resumes via ``Last-Event-ID``."""
+-    path = await _resolve_log_path(workspace, name, entity_client)
+     start_offset = _parse_last_event_id(request.headers.get("last-event-id"))
++    source = await _sandbox_log_source(workspace, name, entity_client)
++    if source is not None:
++        return StreamingResponse(
++            _stream_sandbox_lines(source[0], workspace, source[1], start_offset, request.is_disconnected),
++            media_type="text/event-stream",
++            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
++        )
++    path = await _resolve_log_path(workspace, name, entity_client)
+     return StreamingResponse(
+         _stream_log_lines(path, start_offset, request.is_disconnected),
+         media_type="text/event-stream",
+diff --git a/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py b/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
+index 4702f61..6692ee8 100644
+--- a/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
++++ b/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
+@@ -513,6 +513,35 @@ class OpenShellDeploymentBackend(DeploymentBackend):
+         lines = [_format_log_line(line) for line in response.logs]
+         return LogResult(lines=lines, truncated=response.buffer_total > len(lines))
+ 
++    # AIF dev patch: line-addressed reads of the workload log, so the agents logs
++    # API can tail and follow a sandboxed deployment (it otherwise reads only
++    # subprocess log files on the API host).
++    async def read_serve_log(
++        self, *, workspace: str, name: str, after_line: int | None = None, tail: int = 500
++    ) -> tuple[list[str], int] | None:
++        """``(lines, total_lines)`` of the workload log: the last *tail* lines, or
++        the lines after *after_line* (at most *tail*). None when it can't be read."""
++        sandbox_nm = _sandbox_name(workspace, name)
++        if after_line is not None:
++            part = f"tail -n +{int(after_line) + 1} {_SERVE_LOG} | head -n {int(tail)}"
++        else:
++            part = f"tail -n {int(tail)} {_SERVE_LOG}"
++        try:
++            sandbox = await self._unary(self._stub.GetSandbox, pb.GetSandboxRequest(name=sandbox_nm))
++            exit_code, output = await self._exec_detached(
++                sandbox.sandbox.metadata.id or sandbox_nm,
++                ["/bin/sh", "-c", f"test -r {_SERVE_LOG} && wc -l < {_SERVE_LOG} && {part}"],
++            )
++        except grpc.RpcError:
++            return None
++        if exit_code != 0:
++            return None
++        count, _, body = output.partition("\n")
++        try:
++            return body.splitlines(), int(count.strip())
++        except ValueError:
++            return None
++
+     async def create_volume(
+         self,
+         *,
