@@ -8,6 +8,8 @@ import AgentClonePanel from '../../components/helix/agents/AgentClonePanel.vue';
 import AgentChat from '../../components/helix/agents/AgentChat.vue';
 import AgentLogs from '../../components/helix/agents/AgentLogs.vue';
 import AgentEvaluations from '../../components/helix/agents/AgentEvaluations.vue';
+import AgentOptimizations from '../../components/helix/agents/AgentOptimizations.vue';
+import AgentInsights from '../../components/helix/agents/AgentInsights.vue';
 import AgentDetails from '../../components/helix/agents/AgentDetails.vue';
 import AgentDeployments from '../../components/helix/agents/AgentDeployments.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
@@ -128,9 +130,9 @@ async function onCreated(name: string) {
 // ── Agent detail ────────────────────────────────────────────────────────────
 // The open agent and tab live in the query (?agent=…&tab=…), so a reload or a
 // shared link lands on the same view
-type Tab = 'deployments' | 'chat' | 'logs' | 'evaluations' | 'details';
+type Tab = 'deployments' | 'chat' | 'logs' | 'evaluations' | 'optimizations' | 'insights' | 'details';
 
-const TABS: [Tab, string][] = [['deployments', 'Deployments'], ['chat', 'Chat'], ['logs', 'Logs'], ['evaluations', 'Evaluations'], ['details', 'Details']];
+const TABS: [Tab, string][] = [['deployments', 'Deployments'], ['chat', 'Chat'], ['logs', 'Logs'], ['evaluations', 'Evaluations'], ['optimizations', 'Optimizations'], ['insights', 'Insights'], ['details', 'Details']];
 
 const current = computed(() => agents.value.find(a => a.name === vm.$route.query.agent) || null);
 const tab = computed<Tab>(() => (TABS.some(t => t[0] === vm.$route.query.tab) ? vm.$route.query.tab : 'deployments'));
@@ -385,6 +387,24 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
             :workspace="workspace"
             :agent="current.name"
             :deployments="deploymentsOf(current.name)"
+          />
+
+          <AgentOptimizations
+            v-else-if="tab === 'optimizations'"
+            :key="current.name"
+            :inst="selected"
+            :workspace="workspace"
+            :agent="current.name"
+            :config="current.config"
+          />
+
+          <AgentInsights
+            v-else-if="tab === 'insights'"
+            :key="current.name"
+            :inst="selected"
+            :workspace="workspace"
+            :agent="current.name"
+            :config="current.config"
           />
 
           <AgentDetails
