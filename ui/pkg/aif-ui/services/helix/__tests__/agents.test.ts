@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  natSummary, agentSummary, agentDetails, buildFabricConfig, fabricConfigProblem, withModel, mcpRowProblem,
+  natSummary, agentSummary, agentDetails, buildFabricConfig, fabricConfigProblem, withModel, mcpRowProblem, usesGatewayModels, requiredKeyEnvs,
 } from '../agents';
 import {
   chatWithDeployment, followDeploymentLogs, isSettledDeployment, agentStatus,
@@ -122,7 +122,7 @@ describe('agentDetails', () => {
 
 describe('buildFabricConfig', () => {
   const form = {
-    name: 'triage', description: ' Sorts mail ', harness: 'deepagents' as const, model: 'default/qwen', temperature: 0, instructions: '  Be brief.  ', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: null,
+    name: 'triage', description: ' Sorts mail ', harness: 'deepagents' as const, model: 'default/qwen', vendorModel: '', temperature: 0, instructions: '  Be brief.  ', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: null,
   };
 
   it('builds a nemo-agents-spec-v1 config on the inference gateway', () => {
@@ -188,6 +188,30 @@ describe('buildFabricConfig', () => {
     expect(c.runtime).toEqual({ max_turns: 12 });
     expect(fabricConfigProblem(c)).toBeNull();
     expect(buildFabricConfig(form)).not.toHaveProperty('runtime');
+  });
+
+  it('builds Claude Code and Codex agents on their vendor API', () => {
+    const claude = buildFabricConfig({ ...form, harness: 'claude' }) as any;
+    const codex = buildFabricConfig({ ...form, harness: 'codex', vendorModel: ' gpt-5 ' }) as any;
+
+    expect(claude.harnesses).toEqual({ claude: { kind: 'claude', settings: { permission_mode: 'dontAsk' } } });
+    expect(claude.models.default).toEqual({ provider: 'anthropic', model: 'claude-sonnet-4-5', api_key_env: 'ANTHROPIC_API_KEY' });
+    expect(claude).not.toHaveProperty('environment');
+    expect(codex.harnesses.codex.settings).toEqual({ sandbox: 'workspace-write' });
+    expect(codex.models.default).toEqual({ provider: 'openai', model: 'gpt-5', api_key_env: 'OPENAI_API_KEY' });
+    expect(fabricConfigProblem(claude)).toBeNull();
+    expect(requiredKeyEnvs(claude)).toEqual(['ANTHROPIC_API_KEY']);
+    expect(usesGatewayModels(claude)).toBe(false);
+  });
+
+  it('needs no key env for a gateway agent', () => {
+    const c = buildFabricConfig(form) as any;
+
+    expect(requiredKeyEnvs(c)).toEqual([]);
+    expect(usesGatewayModels(c)).toBe(true);
+    expect(usesGatewayModels({ workflow: {} }, 'nat-workflow-v1')).toBe(true);
+    expect(requiredKeyEnvs({ config_format: 'nat-workflow-v1' })).toEqual([]);
+    expect(requiredKeyEnvs({ ...c, harnesses: { deepagents: { kind: 'deepagents', model: { api_key_env: 'NVIDIA_API_KEY' } } } })).toEqual(['NVIDIA_API_KEY']);
   });
 
   it('checks MCP rows', () => {

@@ -23,7 +23,7 @@ import {
 } from '../../../services/helix/agent-policies';
 import {
   createAgentWithFileset, createAgentFromGitHub, createTraceAgent, readAgentFolder, unregisteredTraceAgents,
-  parseGitHubRef, gitHubAgentName, gitHubLabel, sampleAgentConfig, sampleAgentName, agentSlug,
+  parseGitHubRef, gitHubAgentName, gitHubLabel, sampleAgentConfig, sampleAgentFiles, sampleAgentName, agentSlug,
   SAMPLE_AGENTS, UPLOAD_LIMITS, OrphanFilesetError, type AgentFolder,
 } from '../../../services/helix/agent-sources';
 
@@ -38,7 +38,7 @@ const source = ref<Source>('form');
 const error  = ref<string | null>(null);
 
 const emptyForm = (): AgentForm => ({
-  name: '', description: '', harness: 'deepagents', model: '', temperature: 0, instructions: '', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: '',
+  name: '', description: '', harness: 'deepagents', model: '', vendorModel: '', temperature: 0, instructions: '', mcpServers: [], blockedTools: '', maxTurns: '', timeoutSeconds: '',
 });
 
 const form       = ref<AgentForm>(emptyForm());
@@ -143,6 +143,11 @@ const policy = computed<SandboxPolicy>(() => {
   return preset.value ? preset.value.policy : buildCustomPolicy(rules.value);
 });
 
+// A sample that reaches a service (Rancher) starts on the policy that allows it
+watch([source, sampleKey], () => {
+  if (source.value === 'sample') policyChoice.value = sample.value.policy || DEFAULT_POLICY;
+});
+
 /** Whether this source takes its policy from the picker. */
 const pickPolicy = computed(() => source.value === 'form' || source.value === 'sample' || (source.value === 'upload' && !!folder.value && !folderPolicy.value));
 
@@ -151,6 +156,15 @@ const policyProblem = computed(() => {
   if (!rules.value.length) return 'Add at least one rule, or pick a pre-baked policy.';
 
   return rules.value.map(ruleProblem).find(Boolean) || null;
+});
+
+// A vendor harness needs its provider's API host; the others go back to the default
+watch(() => form.value.harness, () => {
+  const vendorPolicy = harness.value?.vendor?.policy;
+  const vendorPolicies = AGENT_HARNESSES.map(h => h.vendor?.policy);
+
+  if (vendorPolicy) policyChoice.value = vendorPolicy;
+  else if (vendorPolicies.includes(policyChoice.value)) policyChoice.value = DEFAULT_POLICY;
 });
 
 function addRule() {
@@ -195,7 +209,7 @@ function toggleAdvanced() {
 const canSave = computed(() => {
   if (saving.value || !agentName.value || policyProblem.value) return false;
   switch (source.value) {
-    case 'form':   return advanced.value || (!!form.value.model && !harness.value?.unavailable && !mcpProblem.value);
+    case 'form':   return advanced.value || ((!!harness.value?.vendor || !!form.value.model) && !harness.value?.unavailable && !mcpProblem.value);
     case 'upload': return !!folder.value;
     case 'github': return !!ghRef.value;
     case 'sample': return !!form.value.model;
@@ -231,7 +245,7 @@ async function create(name: string, replaceOrphan: boolean) {
       });
     case 'sample':
       return createAgentWithFileset(inst, ws, {
-        name, config: sampleAgentConfig(sample.value.yaml, form.value.model), files: policyFiles, replaceOrphan,
+        name, config: sampleAgentConfig(sample.value.yaml, form.value.model), files: [...sampleAgentFiles(sample.value), ...policyFiles], replaceOrphan,
       });
     default:
       return createTraceAgent(inst, ws, name);
@@ -323,7 +337,17 @@ async function saveAgent() {
             {{ harness?.description }}
           </div>
         </div>
-        <div>
+        <div v-if="harness?.vendor">
+          <LabeledInput
+            v-model:value="form.vendorModel"
+            label="Model"
+            :placeholder="harness.vendor.defaultModel"
+          />
+          <div class="text-muted small mt-5">
+            Called on the {{ harness.vendor.provider === 'anthropic' ? 'Anthropic' : 'OpenAI' }} API. Deploy it with an environment whose spec has a secret named <code>{{ harness.vendor.keyEnv }}</code>.
+          </div>
+        </div>
+        <div v-else>
           <label class="text-muted">Model</label>
           <select
             v-model="form.model"
@@ -360,7 +384,10 @@ async function saveAgent() {
         </div>
       </div>
 
-      <div class="form-grid mb-10">
+      <div
+        v-if="!harness?.vendor"
+        class="form-grid mb-10"
+      >
         <div>
           <label class="text-muted">Temperature: {{ form.temperature }}</label>
           <input
@@ -640,7 +667,7 @@ async function saveAgent() {
         </div>
       </div>
       <div class="text-muted small mb-10">
-        From NVIDIA NeMo Helix, Apache-2.0.
+        {{ sample.credit }}
       </div>
     </template>
 

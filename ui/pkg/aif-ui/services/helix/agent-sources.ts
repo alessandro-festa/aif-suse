@@ -12,6 +12,7 @@ import {
 } from './agents';
 import { ethosFileset } from './agent-policies';
 import { EMAIL_SECURITY_TRIAGE_YAML } from './samples/email-security-triage';
+import { RANCHER_TROUBLESHOOTING_YAML, RANCHER_TROUBLESHOOTING_FILES } from './samples/rancher-troubleshooting';
 
 const enc = encodeURIComponent;
 const filesetsPath = (workspace: string, name?: string) => `/apis/files/v2/workspaces/${ enc(workspace) }/filesets${ name ? `/${ enc(name) }` : '' }`;
@@ -290,14 +291,40 @@ export function createAgentFromGitHub(inst: HelixInstance, workspace: string, re
 
 // ── Samples ─────────────────────────────────────────────────────────────────
 
-export const SAMPLE_AGENTS: { key: string; label: string; description: string; yaml: string }[] = [
+export interface SampleAgent {
+  key:         string;
+  label:       string;
+  description: string;
+  credit:      string;
+  yaml:        string;
+  /** Extra files for the ethos fileset (skills). */
+  files?:      { path: string; text: string }[];
+  /** The pre-baked sandbox policy it needs; the default when unset. */
+  policy?:     string;
+}
+
+export const SAMPLE_AGENTS: SampleAgent[] = [
   {
     key:         'email-security-triage',
     label:       'Email Security Triage',
     description: 'NVIDIA\'s single-turn router with three analyst capabilities: review the selected emails, triage one as phishing or benign, or draft a staff warning.',
+    credit:      'From NVIDIA NeMo Helix, Apache-2.0.',
     yaml:        EMAIL_SECURITY_TRIAGE_YAML,
   },
+  {
+    key:         'rancher-troubleshooting',
+    label:       'Rancher Troubleshooting',
+    description: 'SUSE\'s cluster assistant: name a Rancher-managed cluster and it reports the cluster, node and pod status, then answers questions about one object (a pod\'s logs, a node\'s pressure) through a read-only Rancher skill.',
+    credit:      'From SUSE. Deploy it with an environment that sets RANCHER_TOKEN (a read-only Rancher API token) as a secret; RANCHER_URL defaults to the in-cluster Rancher, and RANCHER_INSECURE=true accepts its self-signed certificate.',
+    yaml:        RANCHER_TROUBLESHOOTING_YAML,
+    files:       RANCHER_TROUBLESHOOTING_FILES,
+    policy:      'rancher',
+  },
 ];
+
+export function sampleAgentFiles(sample: SampleAgent): AgentFile[] {
+  return (sample.files || []).map(f => ({ path: f.path, body: new Blob([f.text], { type: 'text/plain' }) }));
+}
 
 /**
  * A sample's config for this cluster: its models go through the gateway as

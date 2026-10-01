@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   claimEthosFileset, createAgentWithFileset, createAgentFromGitHub, readAgentFolder, parseGitHubRef, gitHubStorage, gitHubAgentName,
-  sampleAgentConfig, SAMPLE_AGENTS, unregisteredTraceAgents, cloneAgent, AgentNameTakenError, OrphanFilesetError,
+  sampleAgentConfig, sampleAgentFiles, SAMPLE_AGENTS, unregisteredTraceAgents, cloneAgent, AgentNameTakenError, OrphanFilesetError,
 } from '../agent-sources';
 import { fabricConfigProblem } from '../agents';
+import { SANDBOX_POLICIES } from '../agent-policies';
 import type { HelixInstance } from '../helix-client';
 
 const inst: HelixInstance = {
@@ -165,6 +166,29 @@ describe('sampleAgentConfig', () => {
     expect(c.telemetry.atif.enabled).toBe(true);
     expect(c.environment.env).toEqual({ INFERENCE_LOCAL_API_KEY: 'not-used' });
     expect(fabricConfigProblem(c)).toBeNull();
+  });
+
+  it.each(SAMPLE_AGENTS.map(s => [s.key, s.yaml]))('builds a valid gateway config from %s', (key, sampleYaml) => {
+    const c = sampleAgentConfig(sampleYaml, 'default/qwen');
+
+    expect(c.name).toBe(key);
+    expect(c.models.default).toMatchObject({ provider: 'openai', model: 'default/qwen', base_url: 'https://inference.local/v1' });
+    expect(c.tools.blocked).toContain('execute');
+    expect(fabricConfigProblem(c)).toBeNull();
+  });
+
+  it('stages the Rancher helper where its MCP server starts it, with a policy that reaches Rancher', async() => {
+    const sample = SAMPLE_AGENTS.find(s => s.key === 'rancher-troubleshooting')!;
+    const c = sampleAgentConfig(sample.yaml, 'default/qwen');
+    const files = sampleAgentFiles(sample);
+
+    expect(files.map(f => f.path)).toEqual(['tools/rancher.py']);
+    expect(await files[0].body.text()).toContain('def serve():');
+    expect(c.mcp.servers.rancher.args).toEqual(['/tmp/nemo/tools/rancher.py', 'mcp']);
+    // A Helix secret can't share its name with an MCP env key
+    expect(c.mcp.servers.rancher.env.RANCHER_API_TOKEN).toBe('${RANCHER_TOKEN}');
+    expect(c.environment.env).toMatchObject({ RANCHER_URL: 'https://rancher.cattle-system', RANCHER_INSECURE: 'true' });
+    expect(SANDBOX_POLICIES.find(p => p.key === sample.policy)?.policy.network_policies.rancher.endpoints[0].host).toBe('rancher.cattle-system');
   });
 });
 

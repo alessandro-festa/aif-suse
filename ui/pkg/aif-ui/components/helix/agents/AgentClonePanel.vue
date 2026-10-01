@@ -8,7 +8,9 @@ import type { HelixInstance } from '../../../services/helix/helix-client';
 import {
   listAll, listModels, toEntityName, type HelixModel,
 } from '../../../services/helix/models';
-import { agentSummary, FABRIC_FORMAT, type HelixAgent } from '../../../services/helix/agents';
+import {
+  agentSummary, usesGatewayModels, FABRIC_FORMAT, type HelixAgent,
+} from '../../../services/helix/agents';
 import { cloneAgent, cloneAgentName, OrphanFilesetError } from '../../../services/helix/agent-sources';
 
 const props = defineProps<{ inst: HelixInstance; workspace: string; agent: HelixAgent }>();
@@ -25,6 +27,7 @@ const defaultName = cloneAgentName(props.agent.name);
 const agentName   = computed(() => toEntityName(name.value) || defaultName);
 const isFabric    = computed(() => (props.agent.config_format || (props.agent.config as any)?.config_format) === FABRIC_FORMAT);
 const current     = computed(() => agentSummary(props.agent).models.join(', ') || 'none');
+const swappable   = usesGatewayModels(props.agent.config as any, props.agent.config_format);
 
 const modelId = (m: HelixModel) => `${ m.workspace }/${ m.name }`;
 
@@ -71,7 +74,16 @@ async function save() {
         label="Name"
         :placeholder="defaultName"
       />
-      <div>
+      <div v-if="!swappable">
+        <label class="text-muted">Model</label>
+        <div class="mono">
+          {{ current }}
+        </div>
+        <div class="text-muted small mt-5">
+          This harness calls its provider's API, so the clone keeps the model.
+        </div>
+      </div>
+      <div v-else>
         <label class="text-muted">Model</label>
         <select v-model="model">
           <option value="">
@@ -139,4 +151,5 @@ async function save() {
 }
 
 .small { font-size: 13px; }
+.mono { font-family: monospace; font-size: 13px; }
 </style>

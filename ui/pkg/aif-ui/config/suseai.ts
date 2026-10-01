@@ -71,6 +71,7 @@ export const PAGE_TYPES = {
   HELIX_EVALUATIONS: 'helix-evaluations',
   HELIX_GUARDRAILS: 'helix-guardrails',
   HELIX_AGENTS: 'helix-agents',
+  HELIX_AGENT_ENVIRONMENTS: 'helix-agent-environments',
   HELIX_OBSERVABILITY: 'helix-observability',
   HELIX_FILESETS: 'helix-filesets',
   HELIX_JOBS: 'helix-jobs',
@@ -233,6 +234,15 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     }
   },
   {
+    name:  PAGE_TYPES.HELIX_AGENT_ENVIRONMENTS,
+    label: 'Environments',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AGENT_ENVIRONMENTS }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
     name:  PAGE_TYPES.HELIX_OBSERVABILITY,
     label: 'Observability',
     route: {
@@ -318,7 +328,8 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.HELIX_DATA_DESIGNER]:    3,
   [PAGE_TYPES.HELIX_ANONYMIZER]:       2,
   [PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]: 1,
-  [PAGE_TYPES.HELIX_AGENTS]:           1,
+  [PAGE_TYPES.HELIX_AGENTS]:           2,
+  [PAGE_TYPES.HELIX_AGENT_ENVIRONMENTS]: 1,
   [PAGE_TYPES.HELIX_FILESETS]:         4,
   [PAGE_TYPES.HELIX_JOBS]:             3,
   [PAGE_TYPES.HELIX_SECRETS]:          2,
@@ -343,7 +354,7 @@ export const NAV_GROUPS: { name: string; label: string; weight: number; types: s
     name: 'NeMo Helix::helix-data', label: 'Data', weight: 80, types: [PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_ANONYMIZER, PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]
   },
   {
-    name: 'NeMo Helix::helix-agents', label: 'Agents', weight: 70, types: [PAGE_TYPES.HELIX_AGENTS]
+    name: 'NeMo Helix::helix-agents', label: 'Agents', weight: 70, types: [PAGE_TYPES.HELIX_AGENTS, PAGE_TYPES.HELIX_AGENT_ENVIRONMENTS]
   },
   {
     name: 'NeMo Helix::helix-system', label: 'System', weight: 60, types: [PAGE_TYPES.HELIX_FILESETS, PAGE_TYPES.HELIX_JOBS, PAGE_TYPES.HELIX_SECRETS, PAGE_TYPES.HELIX_WORKSPACES]

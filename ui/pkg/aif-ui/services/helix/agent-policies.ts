@@ -86,6 +86,23 @@ export const SANDBOX_POLICIES: { key: string; label: string; description: string
       },
     }),
   },
+  {
+    // A raw tunnel (tls: skip): otherwise OpenShell terminates TLS and fails
+    // to verify Rancher's self-signed certificate, so no read-only rule either.
+    // allowed_ips lifts OpenShell's block on private addresses for this host.
+    key:         'rancher',
+    label:       'Rancher API (in-cluster)',
+    description: 'Adds rancher.cattle-system:443, the Rancher Service in this cluster, for Python. Read-only access comes from the agent\'s Rancher token.',
+    policy:      basePolicy({
+      rancher: {
+        name:      'rancher-api',
+        endpoints: [{
+          host: 'rancher.cattle-system', port: 443, tls: 'skip', enforcement: 'enforce', allowed_ips: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
+        }],
+        binaries: [bin('python')],
+      },
+    }),
+  },
 ];
 
 // ── Custom rules ────────────────────────────────────────────────────────────

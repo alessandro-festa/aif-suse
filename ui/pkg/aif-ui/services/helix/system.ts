@@ -49,6 +49,15 @@ export function createFileset(inst: HelixInstance, workspace: string, body: { na
 }
 
 /** Fails while a model entity references the fileset; local storage loses its files. */
+export function getFileset(inst: HelixInstance, workspace: string, name: string): Promise<HelixFileset> {
+  return helixFetch<HelixFileset>(inst, `${ filesetsPath(workspace) }/${ encodeURIComponent(name) }`);
+}
+
+/** Re-resolve a GitHub fileset's branch or tag to its current commit; running deployments keep theirs. */
+export function refreshFileset(inst: HelixInstance, workspace: string, name: string): Promise<HelixFileset> {
+  return helixFetch<HelixFileset>(inst, `${ filesetsPath(workspace) }/${ encodeURIComponent(name) }/refresh`, { method: 'POST' });
+}
+
 export function deleteFileset(inst: HelixInstance, workspace: string, name: string): Promise<void> {
   return helixFetch<void>(inst, `${ filesetsPath(workspace) }/${ encodeURIComponent(name) }`, { method: 'DELETE' });
 }

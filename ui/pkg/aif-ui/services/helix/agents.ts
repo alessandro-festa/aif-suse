@@ -98,17 +98,39 @@ export const FABRIC_FORMAT = 'nemo-agents-spec-v1';
 
 export type AgentHarness = 'deepagents' | 'claude' | 'codex' | 'hermes';
 
-/** `unavailable` says why a harness can't be picked yet. */
-export const AGENT_HARNESSES: { value: AgentHarness; label: string; description: string; unavailable?: string }[] = [
-  { value: 'deepagents', label: 'Deep Agents', description: 'LangChain Deep Agents: plans, keeps notes in files and calls tools. Runs on any OpenAI-compatible model.' },
+/**
+ * `unavailable` says why a harness can't be picked yet. `vendor` harnesses call
+ * their own provider's API, not the inference gateway: the key reaches the
+ * sandbox from an environment's secret under `keyEnv`.
+ */
+export const AGENT_HARNESSES: {
+  value: AgentHarness; label: string; description: string; unavailable?: string;
+  settings: Record<string, unknown>;
+  vendor?: { provider: string; keyEnv: string; defaultModel: string; policy: string };
+}[] = [
   {
-    value: 'claude', label: 'Claude Code', description: 'Anthropic\'s Claude Code CLI.', unavailable: 'Needs an Anthropic API key from an environment, which is not supported here yet.',
+    value: 'deepagents', label: 'Deep Agents', description: 'LangChain Deep Agents: plans, keeps notes in files and calls tools. Runs on any OpenAI-compatible model.', settings: { deepagents: {} },
   },
   {
-    value: 'codex', label: 'Codex', description: 'OpenAI\'s Codex CLI.', unavailable: 'Needs an OpenAI API key from an environment, which is not supported here yet.',
+    value:       'claude',
+    label:       'Claude Code',
+    description: 'Anthropic\'s Claude Code CLI, on the Anthropic API.',
+    settings:    { permission_mode: 'dontAsk' },
+    vendor:      {
+      provider: 'anthropic', keyEnv: 'ANTHROPIC_API_KEY', defaultModel: 'claude-sonnet-4-5', policy: 'anthropic',
+    },
   },
   {
-    value: 'hermes', label: 'Hermes', description: 'Nous Research Hermes agent.', unavailable: 'Needs the Hermes runtime, which the agent image does not include yet.',
+    value:       'codex',
+    label:       'Codex',
+    description: 'OpenAI\'s Codex CLI, on the OpenAI API.',
+    settings:    { sandbox: 'workspace-write' },
+    vendor:      {
+      provider: 'openai', keyEnv: 'OPENAI_API_KEY', defaultModel: 'gpt-5-codex', policy: 'openai',
+    },
+  },
+  {
+    value: 'hermes', label: 'Hermes', description: 'Nous Research Hermes agent.', settings: {}, unavailable: 'Needs the Hermes runtime, which the agent image does not include yet.',
   },
 ];
 
@@ -130,6 +152,7 @@ export interface AgentForm {
   description:    string;
   harness:        AgentHarness;
   model:          string; // `<workspace>/<model entity>`, as the inference gateway names it
+  vendorModel:    string; // the provider's model id, for a vendor harness
   temperature:    number;
   instructions:   string;
   mcpServers:     McpServerRow[];
@@ -141,11 +164,12 @@ export interface AgentForm {
 /** Model entry for `<workspace>/<model>` through the sandbox's inference.local route. */
 export function gatewayModel(model: string, temperature?: number): Record<string, unknown> {
   return {
-    provider: 'openai', model, base_url: 'https://inference.local/v1', api_key_env: 'INFERENCE_LOCAL_API_KEY', ...(temperature === undefined ? {} : { temperature }),
+    provider: 'openai', model, base_url: 'https://inference.local/v1', api_key_env: GATEWAY_KEY, ...(temperature === undefined ? {} : { temperature }),
   };
 }
 
-const GATEWAY_ENV = { INFERENCE_LOCAL_API_KEY: 'not-used' };
+const GATEWAY_KEY = 'INFERENCE_LOCAL_API_KEY';
+const GATEWAY_ENV = { [GATEWAY_KEY]: 'not-used' };
 
 const words = (s: string) => s.split(/[\s,]+/).map(w => w.trim()).filter(Boolean);
 const positive = (v: unknown) => (v !== '' && v !== null && Number(v) > 0 ? Number(v) : undefined);
@@ -173,19 +197,41 @@ export function buildFabricConfig(f: AgentForm): Record<string, unknown> {
     ...(r.args.trim() ? { args: r.args.trim().split(/\s+/) } : {}),
   }]));
 
+  const h = AGENT_HARNESSES.find(x => x.value === f.harness)!;
+  const model = h.vendor ? { provider: h.vendor.provider, model: f.vendorModel.trim() || h.vendor.defaultModel, api_key_env: h.vendor.keyEnv } : gatewayModel(f.model, f.temperature);
+
   return {
     config_format:   FABRIC_FORMAT,
     name:            f.name,
     ...(f.description.trim() ? { description: f.description.trim() } : {}),
     default_harness: f.harness,
-    harnesses:       { [f.harness]: { kind: f.harness, settings: { [f.harness]: {} } } },
-    models:          { default: gatewayModel(f.model, f.temperature) },
+    harnesses:       { [f.harness]: { kind: f.harness, settings: JSON.parse(JSON.stringify(h.settings)) } },
+    models:          { default: model },
     ...(instructions ? { instructions: { system: { content: instructions, mode: 'replace' } } } : {}),
     ...(f.mcpServers.length ? { mcp: { servers } } : {}),
     ...(blocked.length ? { tools: { blocked } } : {}),
     ...(runtime.max_turns || runtime.timeout_seconds ? { runtime: JSON.parse(JSON.stringify(runtime)) } : {}),
-    environment: { env: { ...GATEWAY_ENV } },
+    ...(h.vendor ? {} : { environment: { env: { ...GATEWAY_ENV } } }),
   };
+}
+
+/** Whether every model of a config can be swapped for a gateway model: not for vendor harnesses (Claude Code speaks only the Anthropic API). */
+export function usesGatewayModels(config: Record<string, any> | undefined, format?: string | null): boolean {
+  if ((format || config?.config_format) !== FABRIC_FORMAT) return true;
+
+  return !AGENT_HARNESSES.find(h => h.value === config?.harnesses?.[config?.default_harness]?.kind)?.vendor;
+}
+
+/**
+ * The env vars a Fabric config's models read their key from that nothing in
+ * the config sets: a deployment needs an environment that provides them.
+ */
+export function requiredKeyEnvs(config: Record<string, any> | undefined): string[] {
+  if (config?.config_format !== FABRIC_FORMAT) return [];
+  const set = config.environment?.env || {};
+  const models = [...Object.values<any>(config.models || {}), ...Object.values<any>(config.harnesses || {}).map(h => h?.model)];
+
+  return [...new Set(models.map(m => m?.api_key_env).filter((k): k is string => !!k && !(k in set)))].sort();
 }
 
 /**

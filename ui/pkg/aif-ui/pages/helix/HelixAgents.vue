@@ -2,21 +2,21 @@
 import { ref, computed, watch, getCurrentInstance } from 'vue';
 import { Banner }       from '@components/Banner';
 import { BadgeState }   from '@components/BadgeState';
-import { LabeledInput } from '@components/Form/LabeledInput';
 import HelixContextBar from '../../components/helix/HelixContextBar.vue';
 import AgentCreatePanel from '../../components/helix/agents/AgentCreatePanel.vue';
 import AgentClonePanel from '../../components/helix/agents/AgentClonePanel.vue';
 import AgentChat from '../../components/helix/agents/AgentChat.vue';
 import AgentLogs from '../../components/helix/agents/AgentLogs.vue';
 import AgentDetails from '../../components/helix/agents/AgentDetails.vue';
+import AgentDeployments from '../../components/helix/agents/AgentDeployments.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
-import { listAll, toEntityName } from '../../services/helix/models';
+import { listAll } from '../../services/helix/models';
 import {
   listAgents, deleteAgent, agentSummary, type HelixAgent,
 } from '../../services/helix/agents';
 import { deleteEthosFileset } from '../../services/helix/agent-sources';
 import {
-  listDeployments, createDeployment, deleteDeployment, listDeploymentModes, isSettledDeployment, agentStatus, agentStatusColor,
+  listDeployments, deleteDeployment, listDeploymentModes, isSettledDeployment, agentStatus, agentStatusColor,
   type AgentDeployment, type DeploymentMode,
 } from '../../services/helix/agent-deployments';
 import { useHelixInstance } from '../../composables/useHelixInstance';
@@ -29,14 +29,6 @@ const { selected } = useHelixInstance(vm.$store);
 const { workspace } = useHelixWorkspace(selected);
 
 const actionError = ref<string | null>(null);
-
-function statusColor(status: string | undefined): string {
-  switch (status) {
-    case 'running': return 'bg-success';
-    case 'failed':  return 'bg-error';
-    default:        return 'bg-info';
-  }
-}
 
 function formatDate(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : '—';
@@ -165,41 +157,6 @@ function openChat(d: AgentDeployment) {
 function openLogs(d: AgentDeployment) {
   logsTarget.value = d.name;
   showAgent(d.agent, 'logs');
-}
-
-const deployForm = ref({ name: '', mode: '', image: '' });
-const deploying  = ref(false);
-
-const deployMode = computed(() => modes.value.find(m => m.mode === deployForm.value.mode));
-const canDeploy  = computed(() => !!deployForm.value.mode && (!deployMode.value?.requires_image || !!deployForm.value.image.trim()) && !deploying.value);
-
-// Reuse an existing deployment's image: agents built into an image redeploy with it
-watch(() => current.value?.name, (name) => {
-  if (!name) return;
-  const prev = deploymentsOf(name)[0];
-  deployForm.value = {
-    name:  '',
-    mode:  prev?.deployment_mode || modes.value[0]?.mode || '',
-    image: prev?.image || '',
-  };
-}, { immediate: true });
-
-async function deploy() {
-  deploying.value = true;
-  actionError.value = null;
-  try {
-    await createDeployment(selected.value!, workspace.value, {
-      agent:           current.value!.name,
-      deployment_mode: deployForm.value.mode,
-      ...(deployForm.value.name ? { name: toEntityName(deployForm.value.name) } : {}),
-      ...(deployMode.value?.requires_image ? { image: deployForm.value.image.trim() } : {}),
-    });
-    restartDeployPoll();
-  } catch (e: any) {
-    actionError.value = e?.message || 'Failed to deploy';
-  } finally {
-    deploying.value = false;
-  }
 }
 
 // A deep link keeps its agent on the first load; switching instance or
@@ -390,117 +347,19 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
             </button>
           </div>
 
-          <template v-if="tab === 'deployments'">
-            <div
-              v-if="!deploymentsOf(current.name).length"
-              class="panel-empty"
-            >
-              Not deployed.
-            </div>
-            <table
-              v-else
-              class="table mb-10"
-              aria-label="Deployments"
-            >
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Mode</th>
-                  <th>Status</th>
-                  <th>Image</th>
-                  <th>Created</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="d in deploymentsOf(current.name)"
-                  :key="d.name"
-                >
-                  <td class="mono">
-                    {{ d.name }}
-                  </td>
-                  <td>{{ d.deployment_mode || '—' }}</td>
-                  <td>
-                    <BadgeState
-                      :color="statusColor(d.status)"
-                      :label="d.status"
-                    />
-                    <div
-                      v-if="d.error"
-                      class="text-error small"
-                    >
-                      {{ d.error }}
-                    </div>
-                  </td>
-                  <td class="mono">
-                    {{ d.image || '—' }}
-                  </td>
-                  <td>{{ formatDate(d.created_at) }}</td>
-                  <td class="col-actions">
-                    <button
-                      class="btn btn-sm role-primary"
-                      type="button"
-                      :disabled="d.status !== 'running'"
-                      @click="openChat(d)"
-                    >
-                      Chat
-                    </button>
-                    <button
-                      class="btn btn-sm role-secondary ml-5"
-                      type="button"
-                      @click="openLogs(d)"
-                    >
-                      Logs
-                    </button>
-                    <button
-                      class="btn btn-sm role-secondary ml-5"
-                      type="button"
-                      :disabled="d.status === 'deleting'"
-                      @click="removeDeployment(d)"
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-
-            <h4>New deployment</h4>
-            <div class="deploy-row">
-              <div>
-                <label class="text-muted">Mode</label>
-                <select v-model="deployForm.mode">
-                  <option
-                    v-for="m in modes"
-                    :key="m.mode"
-                    :value="m.mode"
-                  >
-                    {{ m.mode }}
-                  </option>
-                </select>
-              </div>
-              <LabeledInput
-                v-if="deployMode?.requires_image"
-                v-model:value="deployForm.image"
-                label="Image"
-                placeholder="registry/agent:tag"
-              />
-              <LabeledInput
-                v-model:value="deployForm.name"
-                label="Deployment name"
-                placeholder="Generated when empty"
-              />
-              <button
-                class="btn role-primary"
-                type="button"
-                :disabled="!canDeploy"
-                @click="deploy"
-              >
-                {{ deploying ? 'Deploying…' : 'Deploy' }}
-              </button>
-            </div>
-          </template>
+          <AgentDeployments
+            v-if="tab === 'deployments'"
+            :key="current.name"
+            :inst="selected"
+            :workspace="workspace"
+            :agent="current"
+            :deployments="deploymentsOf(current.name)"
+            :modes="modes"
+            @chat="openChat"
+            @logs="openLogs"
+            @remove="removeDeployment"
+            @deployed="restartDeployPoll"
+          />
 
           <AgentChat
             v-else-if="tab === 'chat'"
@@ -559,7 +418,6 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
   padding: 16px;
 
   h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
-  h4 { margin: 12px 0 8px; font-size: 14px; font-weight: 600; }
 }
 
 .tabs {
@@ -580,16 +438,6 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
     color: var(--body-text);
     border-bottom-color: var(--primary);
   }
-}
-
-.deploy-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-
-  > * { flex: 1; }
-  > .btn { flex: 0 0 auto; }
-  label { margin: 0; }
 }
 
 .panel-empty {

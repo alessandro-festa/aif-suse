@@ -184,6 +184,12 @@ export default [
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AGENT_ENVIRONMENTS }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/agent-environments`,
+    component: () => import('./pages/helix/HelixAgentEnvironments.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_OBSERVABILITY }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/observability`,
     component: () => import('./pages/helix/HelixObservability.vue'),

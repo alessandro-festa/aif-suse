@@ -15,6 +15,9 @@ export interface AgentDeployment {
   endpoints?:       { name: string; url: string; protocol?: string }[];
   error?:           string;
   created_at?:      string;
+  environment?:     string | Record<string, unknown> | null;
+  use_image_entrypoint?: boolean;
+  spec_revision?:   string; // the agent fileset revision it staged (GitHub commit)
 }
 
 export interface DeploymentMode { mode: string; enabled: boolean; requires_image: boolean }
@@ -26,6 +29,8 @@ export interface CreateDeploymentRequest {
   name?:            string;
   deployment_mode?: string;
   image?:           string;
+  use_image_entrypoint?: boolean;
+  environment?:     string; // "workspace/name"
 }
 
 // The agents controller moves a deployment through pending, starting, running,
