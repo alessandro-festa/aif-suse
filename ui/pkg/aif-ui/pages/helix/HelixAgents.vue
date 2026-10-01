@@ -7,6 +7,7 @@ import AgentCreatePanel from '../../components/helix/agents/AgentCreatePanel.vue
 import AgentClonePanel from '../../components/helix/agents/AgentClonePanel.vue';
 import AgentChat from '../../components/helix/agents/AgentChat.vue';
 import AgentLogs from '../../components/helix/agents/AgentLogs.vue';
+import AgentEvaluations from '../../components/helix/agents/AgentEvaluations.vue';
 import AgentDetails from '../../components/helix/agents/AgentDetails.vue';
 import AgentDeployments from '../../components/helix/agents/AgentDeployments.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
@@ -127,9 +128,9 @@ async function onCreated(name: string) {
 // ── Agent detail ────────────────────────────────────────────────────────────
 // The open agent and tab live in the query (?agent=…&tab=…), so a reload or a
 // shared link lands on the same view
-type Tab = 'deployments' | 'chat' | 'logs' | 'details';
+type Tab = 'deployments' | 'chat' | 'logs' | 'evaluations' | 'details';
 
-const TABS: [Tab, string][] = [['deployments', 'Deployments'], ['chat', 'Chat'], ['logs', 'Logs'], ['details', 'Details']];
+const TABS: [Tab, string][] = [['deployments', 'Deployments'], ['chat', 'Chat'], ['logs', 'Logs'], ['evaluations', 'Evaluations'], ['details', 'Details']];
 
 const current = computed(() => agents.value.find(a => a.name === vm.$route.query.agent) || null);
 const tab = computed<Tab>(() => (TABS.some(t => t[0] === vm.$route.query.tab) ? vm.$route.query.tab : 'deployments'));
@@ -374,6 +375,15 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
             v-model:deployment="logsTarget"
             :inst="selected"
             :workspace="workspace"
+            :deployments="deploymentsOf(current.name)"
+          />
+
+          <AgentEvaluations
+            v-else-if="tab === 'evaluations'"
+            :key="current.name"
+            :inst="selected"
+            :workspace="workspace"
+            :agent="current.name"
             :deployments="deploymentsOf(current.name)"
           />
 

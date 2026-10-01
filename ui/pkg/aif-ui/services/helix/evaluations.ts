@@ -153,23 +153,31 @@ const INPUT = '{{input}}';
 const REFERENCE = '{{reference}}';
 const OUTPUT = '{{sample.output_text}}';
 
-function metricBundle(type: EvalMetric, form: EvalForm, inst: HelixInstance, workspace: string) {
+/** Where a metric finds the input, reference and response in its row. */
+export interface MetricTemplates { input: string; reference: string; output: string }
+
+const DATASET_TEMPLATES: MetricTemplates = { input: INPUT, reference: REFERENCE, output: OUTPUT };
+
+export function metricBundle(
+  type: EvalMetric, form: Pick<EvalForm, 'referenceColumn' | 'judgeModel' | 'judgeScore'>, inst: HelixInstance, workspace: string,
+  t: MetricTemplates = DATASET_TEMPLATES,
+) {
   const hasRef = !!form.referenceColumn;
   switch (type) {
     case 'exact-match':
     case 'f1':
-      return hasRef ? bundle(type, { reference: REFERENCE }, [type], `${ type } against the reference`) : null;
+      return hasRef ? bundle(type, { reference: t.reference }, [type], `${ type } against the reference`) : null;
     case 'rouge':
-      return hasRef ? bundle(type, { reference: REFERENCE }, ROUGE_OUTPUTS, 'rouge against the reference') : null;
+      return hasRef ? bundle(type, { reference: t.reference }, ROUGE_OUTPUTS, 'rouge against the reference') : null;
     case 'bleu':
-      return hasRef ? bundle(type, { references: [REFERENCE] }, ['sentence'], 'bleu against the reference') : null;
+      return hasRef ? bundle(type, { references: [t.reference] }, ['sentence'], 'bleu against the reference') : null;
     case 'string-check':
-      return hasRef ? bundle(type, { operation: 'contains', left_template: OUTPUT, right_template: REFERENCE }, [type], 'response contains the reference') : null;
+      return hasRef ? bundle(type, { operation: 'contains', left_template: t.output, right_template: t.reference }, [type], 'response contains the reference') : null;
     case 'llm-judge': {
       const s = form.judgeScore;
-      const lines = [`Input: ${ INPUT }`];
-      if (hasRef) lines.push(`Ground Truth: ${ REFERENCE }`);
-      lines.push('', `Response to evaluate: ${ OUTPUT }`);
+      const lines = [`Input: ${ t.input }`];
+      if (hasRef) lines.push(`Ground Truth: ${ t.reference }`);
+      lines.push('', `Response to evaluate: ${ t.output }`);
       return bundle(type, {
         // A concrete Model: a bare ref resolves to an unreachable endpoint
         model:           { url: gatewayChatUrl(inst, workspace, form.judgeModel), name: form.judgeModel },
