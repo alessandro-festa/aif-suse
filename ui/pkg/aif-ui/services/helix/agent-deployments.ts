@@ -6,6 +6,7 @@ import { streamChatAt, type ChatMessage, type ChatOptions, type ChatUsage } from
 import { agentsPath } from './agents';
 
 export interface AgentDeployment {
+  id?:              string; // sessions bind to the id, not the name
   name:             string;
   workspace:        string;
   agent:            string;

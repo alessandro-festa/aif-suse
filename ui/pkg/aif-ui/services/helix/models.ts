@@ -61,6 +61,7 @@ export interface ChatMessage {
 export interface ChatOptions {
   temperature?: number;
   maxTokens?:   number;
+  headers?:     Record<string, string>;
 }
 
 export interface ChatUsage {
@@ -156,7 +157,7 @@ export async function streamChatAt(
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
 
   const res = await helixRawFetch(inst, path, {
-    method: 'POST', body: JSON.stringify(body), signal, headers: { Accept: 'text/event-stream, application/json' },
+    method: 'POST', body: JSON.stringify(body), signal, headers: { Accept: 'text/event-stream, application/json', ...opts.headers },
   });
   if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
     const reply = await res.json();
