@@ -351,7 +351,7 @@ platformConfig:
           serve_workdir: /sandbox    # gateway 0.0.116 runs sandboxes as uid 1000, HOME /sandbox
   agents:
     deployments:
-      docker_executor: openshell     # needs the -aif1 patched image (BUILDING.md)
+      docker_executor: openshell     # needs the -aif2 patched image (BUILDING.md)
 ```
 
 Without the patched image, leave out `agents.deployments.docker_executor`.

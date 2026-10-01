@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 SUSE LLC. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Inference only: no egress. The model is reached at https://inference.local,
+# which the OpenShell supervisor brokers without a network rule. Same as the
+# policy Helix generates when an agent has none.
+version: 1
+# Helix's generated defaults (nemo-deployments openshell/policy.py) for
+# helix-fabric-agent; every pre-baked policy is complete on its own.
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /bin, /lib, /etc, /opt, /proc, /dev/urandom, /var/log]
+  read_write: [/workspace, /home/sandbox, /sandbox, /tmp, /dev/null, /dev/shm]
+landlock:
+  compatibility: best_effort
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies: {}

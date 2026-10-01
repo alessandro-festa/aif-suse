@@ -106,7 +106,7 @@ with no QEMU. `nhx-api` is about 2.5 GB and `nhx-tasks` about 2.9 GB.
 - **Single-node storage.** kind's `local-path` is RWO only, so the values
   set `core.storage.accessModes: [ReadWriteOnce]` and `size: 20Gi`.
 
-## Patched overlay (`-aif1`)
+## Patched overlay (`-aif2`)
 
 `patches/` holds local changes to upstream Helix that the prototype needs.
 Instead of a full rebuild, `Dockerfile.patched` copies the patched Python
@@ -116,17 +116,18 @@ files over the pinned `nhx-api` image:
 cd ~/work/nemo-helix                     # checkout at HELIX_COMMIT
 git apply <aif-suse>/build/nemo-helix-arm64/patches/*.patch
 docker build -f <aif-suse>/build/nemo-helix-arm64/Dockerfile.patched \
-  -t ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif1 .
-kind load docker-image ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif1 \
+  -t ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif2 .
+kind load docker-image ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif2 \
   --name sims-nvidia-e0d7
 ```
 
-Then set `api.image.tag` and `core.image.tag` to the `-aif1` tag. Leave
+Then set `api.image.tag` and `core.image.tag` to the `-aif2` tag. Leave
 `platformConfig.image_tag` alone: the task images are unpatched.
 
 | Patch | Why |
 |---|---|
 | `0001-agents-docker-mode-on-openshell` | Studio's Agents page deploys only in `subprocess`, `docker` or `k8s` mode, and the agents plugin requires the executor backend to equal the mode. The patch lets `docker` mode run on an `openshell` executor, which starts the same image and config. With `platformConfig.agents.deployments.docker_executor: openshell`, a Studio "docker" deployment runs in an OpenShell sandbox. Product path: an upstream PR. |
+| `0002-agents-sandbox-policy-from-ethos` | Helix accepts a per-deployment OpenShell policy only as a file path on the API host, and agent deployments never set one, so every agent sandbox gets the generated default-deny policy. The patch adds an inline `policy` to the deployment's `backendConfig.openshell`. It also makes a Fabric deploy move `policy.yaml` from the agent's `{agent}-ethos` fileset into that field instead of copying it into the sandbox. The platform egress rule is still injected, and an invalid policy fails the deployment. Pre-baked policies: `build/helix-fabric-agent/policies/`. Product path: an upstream PR. |
 
 Adding a patched file means adding a matching `COPY` line to
 `Dockerfile.patched`.

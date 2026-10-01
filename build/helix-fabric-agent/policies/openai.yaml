@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 SUSE LLC. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenAI API, for the codex harness (codex CLI) and Python harnesses with an
+# OpenAI model. The key comes from an environment spec secret named in
+# models.*.api_key_env.
+version: 1
+# Helix's generated defaults (nemo-deployments openshell/policy.py) for
+# helix-fabric-agent; every pre-baked policy is complete on its own.
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /bin, /lib, /etc, /opt, /proc, /dev/urandom, /var/log]
+  read_write: [/workspace, /home/sandbox, /sandbox, /tmp, /dev/null, /dev/shm]
+landlock:
+  compatibility: best_effort
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  openai:
+    name: openai-api
+    endpoints:
+      - host: api.openai.com
+        port: 443
+        enforcement: enforce
+    binaries:
+      - { path: /workspace/.venv/lib/python3.13/site-packages/codex_cli_bin/bin/codex }
+      - { path: /usr/bin/python3.13 }

@@ -21,11 +21,11 @@ kind: Blueprint
 metadata:
   labels:
     ai-factory.suse.com/blueprint-name: nemo-helix-dev
-    ai-factory.suse.com/blueprint-version: 0.5.0
-  name: nemo-helix-dev-0-5-0
+    ai-factory.suse.com/blueprint-version: 0.5.1
+  name: nemo-helix-dev-0-5-1
 spec:
   displayName: NVIDIA NeMo Helix (arm64 dev)
-  version: 0.5.0
+  version: 0.5.1
   description: >-
     NeMo Helix control plane from the private arm64 dev build. Optional
     components (default off): Volcano, Kyverno, OpenSandbox and the OpenShell
@@ -53,13 +53,13 @@ spec:
       api:
         image:
           repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
-          # -aif1: patched overlay so Studio agents run in OpenShell
+          # -aif2: patched overlay so Studio agents run in OpenShell, with per-agent sandbox policies
           # (build/nemo-helix-arm64/BUILDING.md, "Patched overlay")
-          tag: 0.7.0-dev.bbcf1aa6-aif1
+          tag: 0.7.0-dev.bbcf1aa6-aif2
       core:
         image:
           repository: ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api
-          tag: 0.7.0-dev.bbcf1aa6-aif1
+          tag: 0.7.0-dev.bbcf1aa6-aif2
         storage:
           size: 20Gi
           accessModes:
@@ -77,6 +77,9 @@ spec:
         agents:
           deployments:
             docker_executor: openshell
+            # Fabric agents (nemo-agents-spec-v1) without an image of their
+            # own (build/helix-fabric-agent/); private, kind-load it
+            default_image: ghcr.io/alessandro-festa/helix-fabric-agent:0.7.0-dev.bbcf1aa6
         deployments:
           default_executor: local-k8s
           executors:

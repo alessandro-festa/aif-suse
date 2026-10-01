@@ -1,0 +1,151 @@
+diff --git a/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py b/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
+index a54d889..19a71d6 100644
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
+@@ -55,6 +55,7 @@ from nemo_deployments_plugin.entities import (
+     DeploymentConfig,
+     EnvVar,
+     HTTPGetAction,
++    OpenShellDeploymentConfig,
+     Probe,
+     ResourceRequirements,
+     SecretRef,
+@@ -323,6 +324,33 @@ def _secret_env_vars(
+     return env_vars
+ 
+ 
++# AIF dev patch: an agent's Ethos fileset may carry an OpenShell sandbox policy.
++_SANDBOX_POLICY_FILENAME = "policy.yaml"
++
++
++def _pop_sandbox_policy(config_files: list[ConfigFile] | None, agent_yaml_path: str) -> dict[str, Any] | None:
++    """Remove ``policy.yaml`` (beside agent.yaml) from the staged files and return it parsed.
++
++    The policy configures the sandbox, so it is applied by the OpenShell backend and
++    not delivered into the agent's filesystem. Raises ``ValueError`` when it is not
++    a YAML mapping.
++    """
++    if not config_files:
++        return None
++    policy_path = str(PurePosixPath(agent_yaml_path).parent / _SANDBOX_POLICY_FILENAME)
++    for index, config_file in enumerate(config_files):
++        if config_file.path == policy_path:
++            del config_files[index]
++            try:
++                policy = yaml.safe_load(config_file.content)
++            except yaml.YAMLError as exc:
++                raise ValueError(f"{_SANDBOX_POLICY_FILENAME} is not valid YAML: {exc}") from exc
++            if not isinstance(policy, dict):
++                raise ValueError(f"{_SANDBOX_POLICY_FILENAME} must contain a YAML mapping")
++            return policy
++    return None
++
++
+ def _fabric_config_mount_path(config_mount_path: str) -> str:
+     parent = str(PurePosixPath(config_mount_path).parent)
+     if parent in ("", "."):
+@@ -751,6 +779,7 @@ class DeploymentsRunnerBackend(RunnerBackend):
+ 
+         staged_config_files: list[ConfigFile] | None = None
+         staged_spec: SpecRevision | None = None
++        sandbox_policy: dict[str, Any] | None = None
+         if is_fabric and agent:
+             agent_yaml_path = _fabric_config_mount_path(self._config.config_mount_path)
+             try:
+@@ -771,6 +800,11 @@ class DeploymentsRunnerBackend(RunnerBackend):
+             except FabricArtifactStagingError as exc:
+                 logger.error("Refusing to deploy Fabric agent %r: %s", name, exc)
+                 return DeploymentInfo(name=name, status="failed", error=str(exc))
++            try:
++                sandbox_policy = _pop_sandbox_policy(staged_config_files, agent_yaml_path)
++            except ValueError as exc:
++                logger.error("Refusing to deploy Fabric agent %r: %s", name, exc)
++                return DeploymentInfo(name=name, status="failed", error=str(exc))
+ 
+         try:
+             deployment_config = build_deployment_config(
+@@ -795,6 +829,9 @@ class DeploymentsRunnerBackend(RunnerBackend):
+         except ReservedSecretEnvVarError as exc:
+             logger.error("Refusing to deploy agent %r: %s", name, exc)
+             return DeploymentInfo(name=name, status="failed", error=str(exc))
++        if sandbox_policy is not None:
++            # Only the openshell backend reads it; docker and k8s ignore backend_config.openshell.
++            deployment_config.backend_config.openshell = OpenShellDeploymentConfig(policy=sandbox_policy)
+         await entities.create(deployment_config)
+         try:
+             deployment = Deployment(
+diff --git a/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py b/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
+index 7df9794..4702f61 100644
+--- a/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
++++ b/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/backend.py
+@@ -23,6 +23,7 @@ covered and tracked separately:
+ from __future__ import annotations
+ 
+ import asyncio
++import copy
+ import hashlib
+ import logging
+ import posixpath
+@@ -236,7 +237,9 @@ class OpenShellDeploymentBackend(DeploymentBackend):
+             inject_platform_egress(policy_dict, egress)
+         return build_sandbox_policy(policy_dict)
+ 
+-    def _build_deployment_policy(self, policy_path_override: str | None) -> Any:
++    def _build_deployment_policy(
++        self, policy_path_override: str | None, inline_policy: dict[str, Any] | None = None
++    ) -> Any:
+         """Return the effective policy for a single deployment.
+ 
+         Uses the per-deployment ``policy_path`` if set; otherwise falls back to
+@@ -244,7 +247,7 @@ class OpenShellDeploymentBackend(DeploymentBackend):
+         The executor's egress rule is always re-injected so the deployment can
+         never lose its path back to the platform, even with a hand-written policy.
+         """
+-        if not policy_path_override:
++        if not policy_path_override and inline_policy is None:
+             return self._policy
+         cfg = self._executor_config.platform_egress
+         egress = (
+@@ -260,7 +263,9 @@ class OpenShellDeploymentBackend(DeploymentBackend):
+             else None
+         )
+         compat = self._executor_config.landlock_compatibility
+-        policy_dict = normalize_loaded_policy(load_policy_dict(policy_path_override), landlock_compatibility=compat)
++        # AIF dev patch: an inline policy wins over the path.
++        loaded = copy.deepcopy(inline_policy) if inline_policy is not None else load_policy_dict(policy_path_override)
++        policy_dict = normalize_loaded_policy(loaded, landlock_compatibility=compat)
+ 
+         if egress is not None:
+             inject_platform_egress(policy_dict, egress)
+@@ -386,7 +391,10 @@ class OpenShellDeploymentBackend(DeploymentBackend):
+             ),
+         }
+ 
+-        policy = self._build_deployment_policy(openshell_cfg.policy_path)
++        try:
++            policy = self._build_deployment_policy(openshell_cfg.policy_path, openshell_cfg.policy)
++        except Exception as exc:
++            return BackendStatusUpdate(status="FAILED", status_message=f"Invalid sandbox policy: {exc}")
+         template = pb.SandboxTemplate(image=container.image, environment=env, labels=all_labels)
+         spec = pb.SandboxSpec(template=template, environment=env, policy=policy)
+         request = pb.CreateSandboxRequest(spec=spec, name=sandbox_nm, labels=all_labels)
+diff --git a/plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py b/plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py
+index b8ece9d..caa6de7 100644
+--- a/plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py
++++ b/plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py
+@@ -241,6 +241,15 @@ class OpenShellDeploymentConfig(BaseModel):
+             "Overrides the executor-level default_policy_path for this deployment only."
+         ),
+     )
++    # AIF dev patch: an inline policy travels with the deployment, so a caller
++    # that cannot write files on the backend host (an agent's policy.yaml) can set one.
++    policy: dict[str, Any] | None = Field(
++        default=None,
++        description=(
++            "Inline sandbox policy mapping, same shape as the policy YAML file. "
++            "Takes precedence over policy_path and the executor-level default_policy_path."
++        ),
++    )
+ 
+     model_config = {"populate_by_name": True}
+ 

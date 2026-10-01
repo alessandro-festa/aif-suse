@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 SUSE LLC. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# GitHub read-only: GET/HEAD on the REST API and raw content, for agents that
+# read repositories. Writes (POST, PUT, PATCH, DELETE) are blocked.
+version: 1
+# Helix's generated defaults (nemo-deployments openshell/policy.py) for
+# helix-fabric-agent; every pre-baked policy is complete on its own.
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /bin, /lib, /etc, /opt, /proc, /dev/urandom, /var/log]
+  read_write: [/workspace, /home/sandbox, /sandbox, /tmp, /dev/null, /dev/shm]
+landlock:
+  compatibility: best_effort
+process:
+  run_as_user: sandbox
+  run_as_group: sandbox
+network_policies:
+  github:
+    name: github-readonly
+    endpoints:
+      - host: api.github.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+      - host: raw.githubusercontent.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-only
+    binaries:
+      - { path: /usr/bin/python3.13 }
+      - { path: /usr/bin/curl }
