@@ -37,7 +37,7 @@ export function useHelixInstance(store: Dispatchable) {
       instances.value = found.instances;
       pending.value = found.pending;
     } catch (e: any) {
-      error.value = e?.message || 'Failed to discover NeMo Helix installs';
+      error.value = e?.message || 'Failed to discover Agentic Platform installs';
     } finally {
       loading.value = false;
       loaded.value = true;

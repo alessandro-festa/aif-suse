@@ -18,6 +18,7 @@ import {
   listAgents, deleteAgent, agentSummary, type HelixAgent,
 } from '../../services/helix/agents';
 import { deleteEthosFileset } from '../../services/helix/agent-sources';
+import { pendingDataset } from '../../services/helix/dataset-handoff';
 import {
   listDeployments, deleteDeployment, listDeploymentModes, isSettledDeployment, agentStatus, agentStatusColor,
   type AgentDeployment, type DeploymentMode,
@@ -214,6 +215,12 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
         </div>
 
         <Banner
+          v-if="pendingDataset && !current"
+          color="info"
+        >
+          {{ pendingDataset.rows.length }} rows from {{ pendingDataset.source }} are ready to evaluate. Pick an agent to open its Evaluations tab.
+        </Banner>
+        <Banner
           v-if="agentsError"
           color="error"
         >
@@ -251,7 +258,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               <td class="col-name">
                 <a
                   href="#"
-                  @click.prevent="showAgent(a.name)"
+                  @click.prevent="showAgent(a.name, pendingDataset ? 'evaluations' : 'deployments')"
                 >{{ a.name }}</a>
                 <div
                   v-if="a.description"

@@ -17,6 +17,7 @@ import {
   type AgentEvalJob, type AgentEvalResult, type AgentEvalRow,
 } from '../../../services/helix/agent-evaluations';
 import type { AgentDeployment } from '../../../services/helix/agent-deployments';
+import { pendingDataset, takeDataset } from '../../../services/helix/dataset-handoff';
 import { useJobPolling } from '../../../composables/useJobPolling';
 
 const props = defineProps<{ inst: HelixInstance; workspace: string; agent: string; deployments: AgentDeployment[] }>();
@@ -89,6 +90,7 @@ const SAMPLE_DATASET = [
 
 const models      = ref<HelixModel[]>([]);
 const datasetText = ref('');
+const handedFrom  = ref<string | null>(null);
 const saving      = ref(false);
 const form = ref({
   name:            '',
@@ -148,7 +150,10 @@ const canCreate = computed(() => {
 async function openCreate() {
   view.value = 'create';
   actionError.value = null;
-  datasetText.value = JSON.stringify(SAMPLE_DATASET, null, 2);
+  const handed = takeDataset();
+
+  handedFrom.value = handed ? `Loaded ${ handed.rows.length } rows from ${ handed.source }.` : null;
+  datasetText.value = JSON.stringify(handed?.rows || SAMPLE_DATASET, null, 2);
   form.value.name = '';
   form.value.metrics = ['string-check'];
   if (!running.value.some(d => d.name === form.value.deployment)) form.value.deployment = running.value[0]?.name || '';
@@ -277,6 +282,8 @@ const errorDetail = computed(() => {
 });
 
 jobPoll.start();
+// Rows handed over from another page (Data Designer) open the form straight away
+if (pendingDataset.value) void openCreate();
 </script>
 
 <template>
@@ -415,6 +422,12 @@ jobPoll.start();
       </div>
 
       <h3>Dataset</h3>
+      <Banner
+        v-if="handedFrom"
+        color="info"
+      >
+        {{ handedFrom }} Pick the input and reference columns below.
+      </Banner>
       <div class="toolbar mb-10">
         <span class="text-muted small">Rows as a JSON array or JSONL. Each row becomes one task.</span>
         <label class="btn btn-sm role-secondary file-btn">

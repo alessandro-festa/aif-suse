@@ -17,6 +17,8 @@ import {
   type ColumnKind, type ModelChoice, type JobResult,
 } from '../../services/helix/data-designer';
 import { parseFilesetRef, listResultFiles, downloadFilesetFile, type FilesetLocation } from '../../services/helix/files';
+import { offerDataset } from '../../services/helix/dataset-handoff';
+import { PRODUCT, PAGE_TYPES } from '../../config/suseai';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -239,6 +241,11 @@ async function runPreview() {
     previewStarted.value = null;
     previewing.value = false;
   }
+}
+
+function evaluateAgentWithPreview() {
+  offerDataset(previewRows.value, 'Data Designer');
+  vm.$router.push({ name: `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_AGENTS }`, params: { cluster: vm.$route?.params?.cluster || '_' } });
 }
 
 // ── Detail ──────────────────────────────────────────────────────────────────
@@ -801,6 +808,19 @@ onUnmounted(() => {
               :key="i"
             >{{ l.message }}
 </template></pre>
+            <div
+              v-if="previewRows.length && !previewing"
+              class="toolbar mb-10"
+            >
+              <span class="text-muted small">Use these rows as the dataset of an agent evaluation.</span>
+              <button
+                class="btn btn-sm role-secondary"
+                type="button"
+                @click="evaluateAgentWithPreview"
+              >
+                Evaluate an agent with these rows
+              </button>
+            </div>
             <div
               v-if="previewRows.length"
               class="table-scroll"

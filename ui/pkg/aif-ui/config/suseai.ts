@@ -345,7 +345,7 @@ export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLU
 // group's unique id and `label` what the sidebar shows.
 export const NAV_GROUPS: { name: string; label: string; weight: number; types: string[] }[] = [
   {
-    name: 'NeMo Helix', label: 'NeMo Helix', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW]
+    name: 'NeMo Helix', label: 'Agentic Platform', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW]
   },
   {
     name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_DEPLOYMENTS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_FINE_TUNING, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AUDITOR, PAGE_TYPES.HELIX_OBSERVABILITY]

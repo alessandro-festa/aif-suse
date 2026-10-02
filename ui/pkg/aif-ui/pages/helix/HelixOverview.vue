@@ -148,7 +148,12 @@ onMounted(refresh);
   <main class="main-layout">
     <div class="outlet">
       <header class="page-header">
-        <h1>NeMo Helix</h1>
+        <div>
+          <h1>Agentic Platform</h1>
+          <p class="text-muted">
+            SUSE AI Factory Agentic Platform, powered by NVIDIA NeMo Helix
+          </p>
+        </div>
         <button
           class="btn role-secondary"
           :disabled="loading"
@@ -191,20 +196,20 @@ onMounted(refresh);
           class="mb-20"
         >
           {{ p.workload.spec.displayName || p.workload.metadata.name }} on {{ clusterLabel(p.clusterId) }} is
-          {{ p.workload.status?.phase || 'Pending' }}: the Helix API service is not there yet.
+          {{ p.workload.status?.phase || 'Pending' }}: the platform API service is not there yet.
         </Banner>
 
         <!-- ── Not enabled ──────────────────────────────────────────────── -->
         <template v-if="!instances.length">
           <section class="panel mb-20">
-            <h3>Enable NVIDIA NeMo Helix</h3>
+            <h3>Enable the Agentic Platform</h3>
             <p class="text-muted mb-10">
-              NeMo Helix is NVIDIA's platform for building and improving AI: model providers and a playground,
+              The SUSE AI Factory Agentic Platform, powered by NVIDIA NeMo Helix, builds and improves AI: model providers and a playground,
               evaluations, guardrails, agents, synthetic data and fine-tuning. The control plane runs on CPU;
               fine-tuning and model deployments need GPU nodes.
             </p>
             <p class="text-muted mb-20">
-              Enabling installs a Blueprint on one cluster (one Helix per cluster). Its pages then appear here,
+              Enabling installs a Blueprint on one cluster (one platform per cluster). Its pages then appear here,
               working through the Rancher proxy; no ingress is created.
             </p>
 

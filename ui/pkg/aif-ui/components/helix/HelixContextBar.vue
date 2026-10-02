@@ -35,7 +35,7 @@ onMounted(() => {
       v-else-if="!selected"
       color="info"
     >
-      NeMo Helix is not enabled, or its API is not up yet.
+      The Agentic Platform is not enabled, or its API is not up yet.
       <router-link :to="overviewRoute">
         Go to the Overview
       </router-link>
