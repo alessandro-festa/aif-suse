@@ -105,13 +105,10 @@ func (r *AIWorkloadReconciler) reconcileBlueprintStatus(ctx context.Context, w *
 		return ctrl.Result{}, err
 	}
 
-	// Step 2: populate FleetBundleNames from components on first reconcile.
-	if len(w.Spec.FleetBundleNames) == 0 {
-		names := make([]string, 0, len(bp.Spec.Components))
-		for _, c := range bp.Spec.Components {
-			name := naming.TruncateDNS1123Label(w.Name+"-"+naming.Slugify(c.ChartName), 63)
-			names = append(names, name)
-		}
+	// Step 2: keep FleetBundleNames a superset of every component bundle this workload
+	// has ever had. Deletion, the HelmOp/BundleDeployment watch mappers and the retry
+	// check read this list, so an upgrade that adds a component must extend it.
+	if names, changed := mergeFleetBundleNames(w.Spec.FleetBundleNames, w.Name, bp.Spec.Components); changed {
 		w.Spec.FleetBundleNames = names
 		if err := r.Update(ctx, w); err != nil {
 			return ctrl.Result{}, err
@@ -515,6 +512,9 @@ func (r *AIWorkloadReconciler) ensureBlueprintHelmOp(
 		_ = unstructured.SetNestedSlice(ho.Object, pair.targets, "spec", "targets")
 		if repoInfo.ClientSecret != "" {
 			_ = unstructured.SetNestedField(ho.Object, repoInfo.ClientSecret, "spec", "helmSecretName")
+		}
+		if v := r.bundleResyncValue(ctx, pair.ns, bundleName); v != "" {
+			ho.SetAnnotations(map[string]string{bundleResyncAnnotation: v})
 		}
 
 		if err := r.Patch(ctx, ho, client.Apply,
@@ -1658,13 +1658,15 @@ func (r *AIWorkloadReconciler) cleanupStaleHelmOps(ctx context.Context, w *aipla
 				continue
 			}
 			if ho.GetLabels()[workloadUIDLabel] == "" {
+				// Patch, not Update: the operator's RBAC has no update verb on helmops.
+				base := client.MergeFrom(ho.DeepCopy())
 				lbls := ho.GetLabels()
 				if lbls == nil {
 					lbls = map[string]string{}
 				}
 				lbls[workloadUIDLabel] = string(w.UID)
 				ho.SetLabels(lbls)
-				if err := r.Update(ctx, ho); err != nil {
+				if err := r.Patch(ctx, ho, base); err != nil {
 					return err
 				}
 			}
@@ -1701,6 +1703,39 @@ func (r *AIWorkloadReconciler) cleanupStaleHelmOps(ctx context.Context, w *aipla
 		}
 	}
 	return nil
+}
+
+// bundleResyncAnnotation nudges Fleet into rebuilding a HelmOp's Bundle. Right after a
+// HelmOp is created and then updated, Fleet's helmops controller can write the Bundle
+// without spec.helm.version; Helm then looks for a stable release and fails with
+// "could not locate a version matching". Any update of the HelmOp makes Fleet rebuild it.
+const bundleResyncAnnotation = "ai-factory.suse.com/bundle-resync"
+
+// bundleResyncValue returns the bundle-resync annotation value to apply: the HelmOp's
+// generation when its Bundle lost the chart version, else the current value (kept so the
+// operator's apply doesn't drop it). Nudges at most once per HelmOp generation, so a Bundle
+// that stays broken can't cause a loop. Lookup errors are logged and never block the apply.
+func (r *AIWorkloadReconciler) bundleResyncValue(ctx context.Context, ns, name string) string {
+	live, err := r.getHelmOpIn(ctx, ns, name)
+	if err != nil || live == nil {
+		return ""
+	}
+	current := live.GetAnnotations()[bundleResyncAnnotation]
+	if want, _, _ := unstructured.NestedString(live.Object, "spec", "helm", "version"); want == "" {
+		return current
+	}
+	b, err := r.getBundle(ctx, ns, name)
+	if err != nil || b == nil {
+		return current
+	}
+	if have, _, _ := unstructured.NestedString(b.Object, "spec", "helm", "version"); have != "" {
+		return current
+	}
+	gen := strconv.FormatInt(live.GetGeneration(), 10)
+	if current != gen {
+		log.FromContext(ctx).Info("Fleet Bundle lost its chart version, nudging the HelmOp", "namespace", ns, "name", name, "generation", gen)
+	}
+	return gen
 }
 
 // getHelmOpIn fetches a HelmOp in a specific namespace, returning (nil,nil) when absent.

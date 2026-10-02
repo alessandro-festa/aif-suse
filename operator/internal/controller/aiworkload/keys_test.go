@@ -96,3 +96,28 @@ func TestDesiredHelmOpKeys_Deterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeFleetBundleNames(t *testing.T) {
+	first, changed := mergeFleetBundleNames(nil, "wl", comps("nemo-helix", "openshell"))
+	if !changed || len(first) != 2 || first[0] != "wl-nemo-helix" || first[1] != "wl-openshell" {
+		t.Fatalf("first fill: changed=%v names=%v", changed, first)
+	}
+	if _, changed := mergeFleetBundleNames(first, "wl", comps("openshell", "nemo-helix")); changed {
+		t.Fatal("same components in another order must not change the list")
+	}
+	// An upgrade adds opensandbox and drops openshell: the new name is appended,
+	// the dropped one is kept so delete still finds its HelmOp and Bundle.
+	up, changed := mergeFleetBundleNames(first, "wl", comps("nemo-helix", "opensandbox"))
+	want := []string{"wl-nemo-helix", "wl-openshell", "wl-opensandbox"}
+	if !changed || len(up) != len(want) {
+		t.Fatalf("upgrade: changed=%v names=%v", changed, up)
+	}
+	for i := range want {
+		if up[i] != want[i] {
+			t.Fatalf("upgrade: want %v, got %v", want, up)
+		}
+	}
+	if len(first) != 2 {
+		t.Fatalf("input slice was modified: %v", first)
+	}
+}

@@ -22,6 +22,25 @@ func blueprintBundleName(workloadName, chartName string) string {
 	return naming.TruncateDNS1123Label(workloadName+"-"+naming.Slugify(chartName), 63)
 }
 
+// mergeFleetBundleNames appends the bundle name of every component missing from
+// existing, keeping existing names (and their order). Names are never removed, so
+// bundles of components dropped by a later version are still cleaned up on delete.
+func mergeFleetBundleNames(existing []string, workloadName string, components []aiplatformv1alpha1.BlueprintComponent) ([]string, bool) {
+	seen := make(map[string]bool, len(existing))
+	for _, n := range existing {
+		seen[n] = true
+	}
+	merged := append([]string(nil), existing...)
+	for _, c := range components {
+		name := blueprintBundleName(workloadName, c.ChartName)
+		if !seen[name] {
+			seen[name] = true
+			merged = append(merged, name)
+		}
+	}
+	return merged, len(merged) != len(existing)
+}
+
 // desiredHelmOpKeys returns the sorted set of HelmOps a blueprint workload should have.
 // FleetBundle and GitOps use up to two objects per component: fleet-local for
 // the local target and fleet-default for downstream targets. Non-blueprint
