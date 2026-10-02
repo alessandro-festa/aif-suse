@@ -508,7 +508,12 @@ func (r *AIWorkloadReconciler) ensureBlueprintHelmOp(
 		// forceSyncGeneration lives at the HelmOp spec top level (HelmOpSpec embeds
 		// BundleSpec→BundleDeploymentOptions inline), NOT under spec.helm — Fleet's HelmOp
 		// schema declares spec.forceSyncGeneration and rejects spec.helm.forceSyncGeneration.
-		_ = unstructured.SetNestedField(ho.Object, epoch, "spec", "forceSyncGeneration")
+		// Omitted while 0: Fleet writes the HelmOp back from a typed struct that drops a zero
+		// forceSyncGeneration, so applying 0 flipped the spec twice right after create, and a
+		// Bundle built in between could lose spec.helm.version.
+		if epoch != 0 {
+			_ = unstructured.SetNestedField(ho.Object, epoch, "spec", "forceSyncGeneration")
+		}
 		_ = unstructured.SetNestedSlice(ho.Object, pair.targets, "spec", "targets")
 		if repoInfo.ClientSecret != "" {
 			_ = unstructured.SetNestedField(ho.Object, repoInfo.ClientSecret, "spec", "helmSecretName")
