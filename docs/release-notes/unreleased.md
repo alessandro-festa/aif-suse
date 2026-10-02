@@ -76,3 +76,40 @@ Blueprint components gained three generic fields:
 
 AI Factory also manages the anonymous ClusterRepos `volcano-sh` and `kyverno`,
 used by NeMo Helix multi-node GPU jobs. They have no air-gap mirror yet.
+
+### Agentic Platform pages (preview)
+
+Once a NeMo Helix Blueprint is installed, the **Agentic Platform** menu calls
+the Helix API through the Rancher service proxy. Helix authentication is off
+and Helix has no ingress, so Rancher's service proxy permissions control
+access. Pages:
+
+- **Overview:** enable Helix from a Blueprint, with preflight checks for amd64
+  nodes, shared storage and GPUs, and the instance's status and version.
+- **Models & Evaluation:** Models (providers, models, virtual models),
+  Deployments (vLLM, NIM, a custom image, or Ollama on CPU), Playground,
+  Fine-tuning, Evaluations, Guardrails, Auditor and Observability.
+- **Data:** Synthetic Data (Data Designer), Anonymizer and Safe Synthesizer.
+- **Agents:** Agents (Fabric agents in OpenShell sandboxes, with per-agent
+  sandbox policies, chat sessions, logs, evaluations, and Optimizations and
+  Insights as Preview) and Environments.
+- **System:** Filesets, Jobs, Secrets and Workspaces.
+
+Fine-tuning, Safe Synthesizer and GPU model deployments need
+`nvidia.com/gpu` capacity and stay disabled without it. They have not been
+tested on real GPUs. Chat errors from a model or an agent are now shown
+instead of an empty reply. The developer guide is
+[nemo-helix-feature.md](../nemo-helix-feature.md), and operations are
+covered in [nemo-helix-operations.md](../nemo-helix-operations.md).
+
+### Fleet fixes
+
+- An upgrade that adds a Blueprint component now tracks the new HelmOp, so
+  it is removed with the workload. Earlier, the component list was recorded
+  only on the first reconcile.
+- When Fleet writes a Bundle without its chart version, Helm fails with
+  *could not locate a version matching*. The operator now repairs this by
+  annotating the HelmOp with `ai-factory.suse.com/bundle-resync`, at most
+  once per HelmOp generation.
+- Labelling existing HelmOps during stale-HelmOp cleanup now uses a patch,
+  which the operator's RBAC allows. It used an update before.
