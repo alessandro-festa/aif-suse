@@ -7,7 +7,7 @@ import { PRODUCT, PAGE_TYPES } from '../../config/suseai';
 import HelixContextBar from '../../components/helix/HelixContextBar.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
 import {
-  listProviders, createProvider, deleteProvider, createSecret, listModels, listVirtualModels, listAll,
+  listProviders, addProvider, providerProblem, deleteProvider, listModels, listVirtualModels, listAll,
   discoverAifEndpoints, fetchServedModels, toEntityName,
   type HelixProvider, type HelixModel, type HelixVirtualModel, type AifEndpoint,
 } from '../../services/helix/models';
@@ -108,27 +108,14 @@ function toggleModel(id: string) {
   else enabledModels.value.push(id);
 }
 
-const canSave = computed(() => !!form.value.name && /^https?:\/\//.test(form.value.hostUrl) && !saving.value);
+const formProblem = computed(() => providerProblem(form.value));
+const canSave = computed(() => !formProblem.value && !saving.value);
 
 async function saveProvider() {
   saving.value = true;
   actionError.value = null;
-  const inst = selected.value!;
-  const name = toEntityName(form.value.name);
   try {
-    let secretName: string | undefined;
-    if (form.value.apiKey) {
-      secretName = `${ name }-api-key`;
-      await createSecret(inst, workspace.value, secretName, form.value.apiKey);
-    }
-    await createProvider(inst, workspace.value, {
-      name,
-      host_url:            form.value.hostUrl.replace(/\/+$/, ''),
-      ...(form.value.description ? { description: form.value.description } : {}),
-      ...(secretName ? { api_key_secret_name: secretName } : {}),
-      // Empty means every served model; the checklist only narrows it
-      ...(servedModels.value.length && enabledModels.value.length < servedModels.value.length ? { enabled_models: enabledModels.value } : {}),
-    });
+    await addProvider(selected.value!, workspace.value, form.value, servedModels.value, enabledModels.value);
     showForm.value = false;
     providerPoll.stop();
     providerPoll.start();
@@ -313,6 +300,10 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               </div>
             </div>
             <div class="form-actions mt-20">
+              <span
+                v-if="formProblem && (form.name || form.hostUrl)"
+                class="text-muted small"
+              >{{ formProblem }}</span>
               <button
                 class="btn role-secondary"
                 type="button"

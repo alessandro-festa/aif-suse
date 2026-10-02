@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  buildDeploymentConfig, deploymentErrors, createModelDeployment, isSettledDeployment, ggufQuant, ensureOllamaProvider, deleteDeployment,
+  buildDeploymentConfig, deploymentErrors, createModelDeployment, previewDeploymentConfig, isSettledDeployment, ggufQuant, ensureOllamaProvider, deleteDeployment,
   OLLAMA_IMAGE, type DeploymentForm,
 } from '../deployments';
 import type { HelixInstance } from '../helix-client';
@@ -144,6 +144,24 @@ describe('createModelDeployment', () => {
     await createModelDeployment(inst, 'default', form({ source: 'workspace', model: 'system/llama' }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse((fetchMock.mock.calls[0] as any)[1].body).model_entity_id).toBe('system/llama');
+  });
+
+  it('posts an edited config, keeping the form name', async() => {
+    const fetchMock = vi.fn(async() => new Response(JSON.stringify({ name: 'x' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const edited = { name: 'renamed', engine: 'vllm', executor_config: { gpu: 1, additional_envs: { VLLM_LOGGING_LEVEL: 'DEBUG' } } };
+    await createModelDeployment(inst, 'default', form({ source: 'workspace', model: 'system/llama' }), () => {}, edited);
+    expect(JSON.parse((fetchMock.mock.calls[0] as any)[1].body)).toEqual({ ...edited, name: 'qwen-config' });
+  });
+});
+
+describe('previewDeploymentConfig', () => {
+  it('shows the HF config without registering anything', async() => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const c = await previewDeploymentConfig(inst, 'default', form());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(c).toMatchObject({ name: 'qwen-config', model_entity_id: 'default/qwen', model_spec: { model_namespace: 'default', model_name: 'qwen' } });
   });
 });
 

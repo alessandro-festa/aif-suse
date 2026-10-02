@@ -56,6 +56,17 @@ describe('helixFetch', () => {
   });
 });
 
+describe('helixFetch error bodies', () => {
+  it('reads an OpenAI-style error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: 'No VirtualModel' } }), { status: 404 })));
+    await expect(helixFetch(inst, '/x')).rejects.toThrow('No VirtualModel');
+  });
+  it('falls back to a plain-text body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('upstream connect error', { status: 503 })));
+    await expect(helixFetch(inst, '/x')).rejects.toThrow('upstream connect error');
+  });
+});
+
 describe('helixJobs', () => {
   it('addresses the shared job template', async () => {
     const f = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })));

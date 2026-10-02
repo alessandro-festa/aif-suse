@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  listAll, toEntityName, streamChat, inferenceTargets, discoverAifEndpoints, fetchServedModels,
+  listAll, toEntityName, streamChat, streamChatAt, replyError, buildProviderRequest, providerProblem, addProvider, inferenceTargets, discoverAifEndpoints, fetchServedModels,
 } from '../models';
 import type { HelixInstance, HelixPage } from '../helix-client';
 import type { AIWorkload } from '../../../types/aiworkload-types';
@@ -69,6 +69,49 @@ describe('streamChat', () => {
   });
 });
 
+describe('chat errors', () => {
+  const json = (body: unknown) => vi.fn(async() => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
+  const chat = (signal?: AbortSignal) => streamChatAt(inst, '/x', 'm', [{ role: 'user', content: 'hi' }], {}, () => {}, signal);
+
+  it('throws the error of a 200 JSON reply', async() => {
+    vi.stubGlobal('fetch', json({ error: { message: 'No VirtualModel default/x' } }));
+    await expect(chat()).rejects.toThrow('No VirtualModel default/x');
+    vi.stubGlobal('fetch', json({ detail: 'Adapter not ready' }));
+    await expect(chat()).rejects.toThrow('Adapter not ready');
+  });
+
+  it('throws on a reply with no text', async() => {
+    vi.stubGlobal('fetch', json({ choices: [] }));
+    await expect(chat()).rejects.toThrow('empty response');
+    vi.stubGlobal('fetch', json({ choices: [{ message: { content: null, tool_calls: [{}] }, finish_reason: 'tool_calls' }] }));
+    await expect(chat()).rejects.toThrow('(finish_reason: tool_calls)');
+  });
+
+  it('throws an error sent as an SSE chunk', async() => {
+    vi.stubGlobal('fetch', vi.fn(async() => streamOf(['data: {"error":{"message":"invoke timed out"}}\n\n', 'data: [DONE]\n\n'])));
+    await expect(chat()).rejects.toThrow('invoke timed out');
+  });
+
+  it('throws on a stream that ends with no text', async() => {
+    vi.stubGlobal('fetch', vi.fn(async() => streamOf(['data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n'])));
+    await expect(chat()).rejects.toThrow('empty response (finish_reason: stop)');
+  });
+
+  it('does not throw when the user stopped the stream', async() => {
+    vi.stubGlobal('fetch', vi.fn(async() => streamOf(['data: [DONE]\n\n'])));
+    const ac = new AbortController();
+    ac.abort();
+    await expect(chat(ac.signal)).resolves.toBeNull();
+  });
+
+  it('reads OpenAI, FastAPI and plain error shapes', () => {
+    expect(replyError({ error: 'boom' })).toBe('boom');
+    expect(replyError({ message: 'nope' })).toBe('nope');
+    expect(replyError({ choices: [], message: 'x' })).toBeNull();
+    expect(replyError({ choices: [{ delta: { content: 'a' } }] })).toBeNull();
+  });
+});
+
 describe('AIF endpoints', () => {
   const workloads = [
     wl('ollama-helix', [{ componentName: 'ollama', clusterId: 'local', releaseName: 'ollama' }, { componentName: 'open-webui', clusterId: 'local' }]),
@@ -108,5 +151,35 @@ describe('AIF endpoints', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect(await fetchServedModels('local', { namespace: 'ollama', service: 'ollama', port: 11434 })).toEqual(['qwen2.5:3b', 'llama3.2:1b']);
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/k8s/clusters/local/api/v1/namespaces/ollama/services/http:ollama:11434/proxy/v1/models');
+  });
+});
+
+describe('add provider', () => {
+  const f = { name: 'AIF Ollama', hostUrl: 'http://ollama.ollama.svc:11434/v1/ ', apiKey: '', description: ' ' };
+
+  it('builds the body, narrowing models only when asked', () => {
+    expect(buildProviderRequest(f)).toEqual({ name: 'aif-ollama', host_url: 'http://ollama.ollama.svc:11434/v1' });
+    expect(buildProviderRequest({ ...f, apiKey: 'k' }, ['a', 'b'], ['a'])).toEqual({
+      name: 'aif-ollama', host_url: 'http://ollama.ollama.svc:11434/v1', api_key_secret_name: 'aif-ollama-api-key', enabled_models: ['a'],
+    });
+    expect(buildProviderRequest(f, ['a', 'b'], ['a', 'b']).enabled_models).toBeUndefined();
+  });
+
+  it('checks the name and URL', () => {
+    expect(providerProblem(f)).toBeNull();
+    expect(providerProblem({ ...f, name: '--' })).toMatch('name');
+    expect(providerProblem({ ...f, hostUrl: 'ollama:11434' })).toMatch('http');
+  });
+
+  it('deletes the API key secret when the provider fails', async() => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ name: 'aif-ollama-api-key' }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Provider already exists' }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(addProvider(inst, 'default', { ...f, apiKey: 'k' })).rejects.toThrow('Provider already exists');
+    const [url, init] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(url).toMatch(/secrets\/v2\/workspaces\/default\/secrets\/aif-ollama-api-key$/);
+    expect(init.method).toBe('DELETE');
   });
 });

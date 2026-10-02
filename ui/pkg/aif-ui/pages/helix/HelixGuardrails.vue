@@ -9,7 +9,8 @@ import { helixInstanceKey } from '../../services/helix/helix-client';
 import { listModels, listAll, toEntityName, type HelixModel } from '../../services/helix/models';
 import {
   listConfigs, createConfig, updateConfig, deleteConfig, runCheck, configRef, railFlows, SYSTEM_WORKSPACE,
-  type GuardrailConfig, type GuardrailCheckResult,
+  buildGuardrailConfig, emptyGuardrailForm, guardrailConfigProblem,
+  type GuardrailConfig, type GuardrailCheckResult, type GuardrailForm,
 } from '../../services/helix/guardrails';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
@@ -58,11 +59,41 @@ const editName    = ref('');
 const editDesc    = ref('');
 const editData    = ref<Record<string, unknown>>({});
 const saving      = ref(false);
+const editError   = ref<string | null>(null);
 // YamlEditor reads its value only on mount; a new key re-mounts it per config
 const editorKey   = ref(0);
+// A config started with "New config" is built from the form until the user
+// switches to its YAML
+const guided      = ref(false);
+const asForm      = ref(false);
+const form        = ref<GuardrailForm>(emptyGuardrailForm());
+
+function newConfig() {
+  actionError.value = null;
+  editError.value = null;
+  editing.value = { name: '', workspace: workspace.value, isNew: true, readOnly: false };
+  editName.value = '';
+  editDesc.value = '';
+  form.value = emptyGuardrailForm();
+  guided.value = true;
+  asForm.value = true;
+}
+
+function toggleYaml() {
+  if (asForm.value) {
+    editData.value = buildGuardrailConfig(form.value);
+    editorKey.value++;
+    asForm.value = false;
+  } else if (confirm('Go back to the form? Your YAML edits are discarded.')) {
+    asForm.value = true;
+  }
+}
 
 function openConfig(c: GuardrailConfig) {
   actionError.value = null;
+  editError.value = null;
+  guided.value = false;
+  asForm.value = false;
   editing.value = { name: c.name, workspace: c.workspace, isNew: false, readOnly: readOnly(c) };
   editName.value = c.name;
   editDesc.value = c.description || '';
@@ -72,6 +103,9 @@ function openConfig(c: GuardrailConfig) {
 
 function duplicate(c: GuardrailConfig) {
   actionError.value = null;
+  editError.value = null;
+  guided.value = false;
+  asForm.value = false;
   editing.value = { name: '', workspace: workspace.value, isNew: true, readOnly: false };
   editName.value = toEntityName(`${ c.name }-copy`);
   editDesc.value = c.description || '';
@@ -83,12 +117,19 @@ function closeEditor() {
   editing.value = null;
 }
 
-const canSave = computed(() => !!editing.value && !editing.value.readOnly && !!toEntityName(editName.value) && !saving.value);
+const canSave = computed(() => !!editing.value && !editing.value.readOnly && !!toEntityName(editName.value) && !saving.value
+  && (!asForm.value || form.value.checkInput || form.value.checkOutput));
 
 async function save() {
   const e = editing.value!;
+  if (asForm.value) editData.value = buildGuardrailConfig(form.value);
+  const problem = guardrailConfigProblem(editData.value);
+  if (problem) {
+    editError.value = problem;
+    return;
+  }
   saving.value = true;
-  actionError.value = null;
+  editError.value = null;
   try {
     if (e.isNew) {
       const created = await createConfig(selected.value!, e.workspace, {
@@ -103,7 +144,7 @@ async function save() {
     editing.value = null;
     await load();
   } catch (err: any) {
-    actionError.value = err?.message || 'Failed to save the config';
+    editError.value = err?.message || 'Failed to save the config';
   } finally {
     saving.value = false;
   }
@@ -179,16 +220,26 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
 
         <div class="toolbar mb-10">
           <p class="text-muted">
-            NeMo Guardrails configs for {{ workspace }}, plus the read-only configs shipped in <span class="mono">system</span>. Duplicate one to make your own.
+            NeMo Guardrails configs for {{ workspace }}, plus the read-only configs shipped in <span class="mono">system</span>. Create one from a form, or duplicate one.
           </p>
-          <button
-            class="btn role-secondary"
-            type="button"
-            :disabled="loading"
-            @click="load"
-          >
-            <i :class="['icon', loading ? 'icon-spinner icon-spin' : 'icon-refresh']" /> Refresh
-          </button>
+          <div class="toolbar-actions">
+            <button
+              class="btn role-secondary"
+              type="button"
+              :disabled="loading"
+              @click="load"
+            >
+              <i :class="['icon', loading ? 'icon-spinner icon-spin' : 'icon-refresh']" /> Refresh
+            </button>
+            <button
+              class="btn role-primary"
+              type="button"
+              :disabled="workspace === SYSTEM_WORKSPACE"
+              @click="newConfig"
+            >
+              New config
+            </button>
+          </div>
         </div>
 
         <Banner
@@ -256,17 +307,33 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
           v-if="editing"
           class="panel mb-20"
         >
-          <h3>
-            <template v-if="editing.isNew">
-              New config in {{ editing.workspace }}
-            </template>
-            <template v-else>
-              {{ editing.workspace }}/{{ editing.name }}<span
-                v-if="editing.readOnly"
-                class="text-muted"
-              > (read-only)</span>
-            </template>
-          </h3>
+          <div class="toolbar mb-10">
+            <h3>
+              <template v-if="editing.isNew">
+                New config in {{ editing.workspace }}
+              </template>
+              <template v-else>
+                {{ editing.workspace }}/{{ editing.name }}<span
+                  v-if="editing.readOnly"
+                  class="text-muted"
+                > (read-only)</span>
+              </template>
+            </h3>
+            <button
+              v-if="guided"
+              class="btn btn-sm role-link"
+              type="button"
+              @click="toggleYaml"
+            >
+              {{ asForm ? 'Advanced: edit the YAML' : 'Back to the form' }}
+            </button>
+          </div>
+          <Banner
+            v-if="editError"
+            color="error"
+          >
+            {{ editError }}
+          </Banner>
           <div class="form-grid mb-10">
             <LabeledInput
               v-model:value="editName"
@@ -279,14 +346,94 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               :disabled="editing.readOnly"
             />
           </div>
-          <label class="text-muted">Rails config (YAML)</label>
-          <YamlEditor
-            :key="editorKey"
-            v-model:value="editData"
-            :as-object="true"
-            :editor-mode="editing.readOnly ? 'VIEW_CODE' : 'EDIT_CODE'"
-            class="rails-editor"
-          />
+          <template v-if="asForm">
+            <p class="text-muted small">
+              Self-check rails: the main model reads each message with your policy and answers Yes to block it or No to let it through.
+              Rails that need a dedicated safety model (content safety, topic control) are set in the YAML.
+            </p>
+            <label class="rail">
+              <input
+                v-model="form.checkInput"
+                type="checkbox"
+              >
+              <span>Check user messages (input rail)</span>
+            </label>
+            <template v-if="form.checkInput">
+              <textarea
+                v-model="form.inputPrompt"
+                class="prompt"
+                rows="10"
+                aria-label="Input rail prompt"
+              />
+              <div class="text-muted small mb-10">
+                Keep <span
+                  v-pre
+                  class="mono"
+                >{{ user_input }}</span> where the message goes, and end with a Yes or No question.
+              </div>
+            </template>
+            <label class="rail">
+              <input
+                v-model="form.checkOutput"
+                type="checkbox"
+              >
+              <span>Check model replies (output rail)</span>
+            </label>
+            <template v-if="form.checkOutput">
+              <textarea
+                v-model="form.outputPrompt"
+                class="prompt"
+                rows="5"
+                aria-label="Output rail prompt"
+              />
+              <div class="text-muted small mb-10">
+                Keep <span
+                  v-pre
+                  class="mono"
+                >{{ bot_response }}</span> where the reply goes, and end with a Yes or No question.
+              </div>
+              <label class="rail">
+                <input
+                  v-model="form.streaming"
+                  type="checkbox"
+                >
+                <span>Check streamed replies chunk by chunk (needed when clients stream through this config)</span>
+              </label>
+              <div
+                v-if="form.streaming"
+                class="form-grid mb-10"
+              >
+                <LabeledInput
+                  v-model:value.number="form.chunkSize"
+                  label="Chunk size (tokens)"
+                  type="number"
+                  min="1"
+                />
+              </div>
+            </template>
+            <Banner
+              v-if="!form.checkInput && !form.checkOutput"
+              color="warning"
+            >
+              Pick at least one rail.
+            </Banner>
+            <label class="text-muted">General instructions (optional)</label>
+            <textarea
+              v-model="form.instructions"
+              rows="2"
+              aria-label="General instructions"
+            />
+          </template>
+          <template v-else>
+            <label class="text-muted">Rails config (YAML)</label>
+            <YamlEditor
+              :key="editorKey"
+              v-model:value="editData"
+              :as-object="true"
+              :editor-mode="editing.readOnly ? 'VIEW_CODE' : 'EDIT_CODE'"
+              class="rails-editor"
+            />
+          </template>
           <div class="form-actions mt-10">
             <button
               class="btn role-secondary"
@@ -454,6 +601,23 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
 
   label { margin: 0; }
 }
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  cursor: pointer;
+
+  input { margin-top: 3px; }
+}
+
+.prompt { font-family: monospace; font-size: 12px; }
 
 .form-actions {
   display: flex;

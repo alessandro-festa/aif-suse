@@ -11,7 +11,7 @@ import { toEntityName } from '../../services/helix/models';
 import { listTrainableModels, type TrainableModel } from '../../services/helix/customization';
 import { fetchClusterFacts, GPU_RESOURCE, type ClusterFacts } from '../../services/helix/capabilities';
 import {
-  listDeployments, getDeployment, getDeploymentConfig, deleteDeployment, createModelDeployment, deploymentErrors, isSettledDeployment,
+  listDeployments, getDeployment, getDeploymentConfig, deleteDeployment, createModelDeployment, previewDeploymentConfig, deploymentErrors, isSettledDeployment,
   listGgufFiles, ensureOllamaProvider, ollamaName,
   ENGINES, ENGINES_REQUIRING_IMAGE, SOURCES, OLLAMA_IMAGE,
   type DeploymentForm, type DeploymentSource, type ModelDeployment, type ModelDeploymentConfig,
@@ -105,6 +105,30 @@ const loadError  = ref<string | null>(null);
 const submitting = ref(false);
 const stage      = ref('');
 const nameEdited = ref(false);
+// Advanced: the config body as YAML, seeded from the form; the form is frozen meanwhile
+const advanced   = ref(false);
+const previewing = ref(false);
+const yamlConfig = ref<Record<string, unknown>>({});
+const yamlKey    = ref(0);
+
+async function toggleAdvanced() {
+  if (advanced.value) {
+    if (confirm('Go back to the form? Your YAML edits are discarded.')) advanced.value = false;
+
+    return;
+  }
+  previewing.value = true;
+  actionError.value = null;
+  try {
+    yamlConfig.value = await previewDeploymentConfig(selected.value!, workspace.value, { ...form.value, name: toEntityName(form.value.name) });
+    yamlKey.value++;
+    advanced.value = true;
+  } catch (e: any) {
+    actionError.value = e?.message || 'Failed to build the configuration';
+  } finally {
+    previewing.value = false;
+  }
+}
 
 const errors = computed(() => deploymentErrors(form.value, gpuCount.value));
 const needsImage = computed(() => ENGINES_REQUIRING_IMAGE.includes(form.value.engine));
@@ -146,6 +170,7 @@ async function openCreate() {
   view.value = 'create';
   form.value = emptyForm();
   nameEdited.value = false;
+  advanced.value = false;
   loadError.value = null;
   try {
     models.value = await listTrainableModels(selected.value!, workspace.value);
@@ -173,7 +198,7 @@ async function submit() {
   try {
     const d = await createModelDeployment(selected.value!, workspace.value, { ...form.value, name: toEntityName(form.value.name) }, (s) => {
       stage.value = s;
-    });
+    }, advanced.value ? yamlConfig.value : undefined);
     restartListPoll();
     openDetail(d);
   } catch (e: any) {
@@ -393,6 +418,14 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               </button>
               <h2>Deploy a model</h2>
             </div>
+            <button
+              class="btn btn-sm role-link"
+              type="button"
+              :disabled="previewing || (!advanced && !!errors.length)"
+              @click="toggleAdvanced"
+            >
+              {{ advanced ? 'Back to the form' : (previewing ? 'Building…' : 'Advanced: edit the YAML') }}
+            </button>
           </div>
 
           <Banner
@@ -402,211 +435,229 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
             {{ loadError }}
           </Banner>
 
-          <div class="panel mb-20">
-            <h3>Engine</h3>
-            <div class="templates mb-10">
-              <button
-                v-for="e in ENGINES"
-                :key="e.value"
-                type="button"
-                :class="['template', { active: form.engine === e.value }]"
-                @click="form.engine = e.value"
-              >
-                <b>{{ e.label }}</b>
-                <span class="text-muted small">{{ e.description }}</span>
-              </button>
-            </div>
-            <div
-              v-if="needsImage"
-              class="form-grid"
-            >
-              <LabeledInput
-                v-model:value="form.imageName"
-                label="Image"
-                :placeholder="form.engine === 'nim' ? 'nvcr.io/nim/meta/llama-3.1-8b-instruct' : 'registry.example.com/my-server'"
-              />
-              <LabeledInput
-                v-model:value="form.imageTag"
-                label="Tag"
-                placeholder="latest"
-              />
-            </div>
-          </div>
-
-          <div class="panel mb-20">
-            <h3>Model</h3>
-            <div class="segmented mb-10">
-              <button
-                v-for="src in SOURCES[form.engine]"
-                :key="src"
-                type="button"
-                :class="['btn btn-sm', form.source === src ? 'role-primary' : 'role-secondary']"
-                :disabled="src === 'workspace' && !models.length"
-                @click="form.source = src"
-              >
-                {{ SOURCE_LABELS[src] }}
-              </button>
-            </div>
-            <div
-              v-if="form.source === 'reference'"
-              class="form-grid"
-            >
-              <LabeledInput
-                v-model:value="form.reference"
-                label="Model reference"
-                placeholder="llama3.2:1b"
-              />
-            </div>
-            <div
-              v-else-if="form.source === 'huggingface'"
-              class="form-grid"
-            >
-              <LabeledInput
-                v-model:value="form.repoId"
-                label="Hugging Face repo"
-                placeholder="Qwen/Qwen2.5-0.5B-Instruct"
-              />
-              <LabeledInput
-                v-model:value="form.tokenSecret"
-                label="HF token secret (gated repos)"
-                placeholder="hf-token"
-              />
-            </div>
-            <div
-              v-else-if="form.source === 'github'"
-              class="form-grid"
-            >
-              <LabeledInput
-                v-model:value="form.githubRepo"
-                label="GitHub repo"
-                placeholder="owner/repo"
-              />
-              <LabeledInput
-                v-model:value="form.githubRevision"
-                label="Branch, tag or commit"
-                placeholder="main"
-              />
-              <LabeledInput
-                v-model:value="form.githubPath"
-                label="Path in the repo"
-                :placeholder="isOllama ? 'models/model-q4_k_m.gguf' : 'the whole repo'"
-              />
-              <LabeledInput
-                v-model:value="form.tokenSecret"
-                label="Token secret (private repos)"
-                placeholder="github-token"
-              />
-            </div>
-            <div
-              v-else
-              class="form-grid"
-            >
-              <div>
-                <label class="text-muted">Model</label>
-                <select v-model="form.model">
-                  <option
-                    v-for="m in models"
-                    :key="`${ m.workspace }/${ m.name }`"
-                    :value="`${ m.workspace }/${ m.name }`"
-                  >
-                    {{ m.name }}
-                  </option>
-                </select>
+          <template v-if="!advanced">
+            <div class="panel mb-20">
+              <h3>Engine</h3>
+              <div class="templates mb-10">
+                <button
+                  v-for="e in ENGINES"
+                  :key="e.value"
+                  type="button"
+                  :class="['template', { active: form.engine === e.value }]"
+                  @click="form.engine = e.value"
+                >
+                  <b>{{ e.label }}</b>
+                  <span class="text-muted small">{{ e.description }}</span>
+                </button>
               </div>
-              <div v-if="isOllama">
-                <label class="text-muted">GGUF file</label>
-                <select
-                  v-model="form.ggufFile"
-                  :disabled="!ggufFiles.length"
+              <div
+                v-if="needsImage"
+                class="form-grid"
+              >
+                <LabeledInput
+                  v-model:value="form.imageName"
+                  label="Image"
+                  :placeholder="form.engine === 'nim' ? 'nvcr.io/nim/meta/llama-3.1-8b-instruct' : 'registry.example.com/my-server'"
+                />
+                <LabeledInput
+                  v-model:value="form.imageTag"
+                  label="Tag"
+                  placeholder="latest"
+                />
+              </div>
+            </div>
+
+            <div class="panel mb-20">
+              <h3>Model</h3>
+              <div class="segmented mb-10">
+                <button
+                  v-for="src in SOURCES[form.engine]"
+                  :key="src"
+                  type="button"
+                  :class="['btn btn-sm', form.source === src ? 'role-primary' : 'role-secondary']"
+                  :disabled="src === 'workspace' && !models.length"
+                  @click="form.source = src"
                 >
-                  <option
-                    v-for="g in ggufFiles"
-                    :key="g"
-                    :value="g"
+                  {{ SOURCE_LABELS[src] }}
+                </button>
+              </div>
+              <div
+                v-if="form.source === 'reference'"
+                class="form-grid"
+              >
+                <LabeledInput
+                  v-model:value="form.reference"
+                  label="Model reference"
+                  placeholder="llama3.2:1b"
+                />
+              </div>
+              <div
+                v-else-if="form.source === 'huggingface'"
+                class="form-grid"
+              >
+                <LabeledInput
+                  v-model:value="form.repoId"
+                  label="Hugging Face repo"
+                  placeholder="Qwen/Qwen2.5-0.5B-Instruct"
+                />
+                <LabeledInput
+                  v-model:value="form.tokenSecret"
+                  label="HF token secret (gated repos)"
+                  placeholder="hf-token"
+                />
+              </div>
+              <div
+                v-else-if="form.source === 'github'"
+                class="form-grid"
+              >
+                <LabeledInput
+                  v-model:value="form.githubRepo"
+                  label="GitHub repo"
+                  placeholder="owner/repo"
+                />
+                <LabeledInput
+                  v-model:value="form.githubRevision"
+                  label="Branch, tag or commit"
+                  placeholder="main"
+                />
+                <LabeledInput
+                  v-model:value="form.githubPath"
+                  label="Path in the repo"
+                  :placeholder="isOllama ? 'models/model-q4_k_m.gguf' : 'the whole repo'"
+                />
+                <LabeledInput
+                  v-model:value="form.tokenSecret"
+                  label="Token secret (private repos)"
+                  placeholder="github-token"
+                />
+              </div>
+              <div
+                v-else
+                class="form-grid"
+              >
+                <div>
+                  <label class="text-muted">Model</label>
+                  <select v-model="form.model">
+                    <option
+                      v-for="m in models"
+                      :key="`${ m.workspace }/${ m.name }`"
+                      :value="`${ m.workspace }/${ m.name }`"
+                    >
+                      {{ m.name }}
+                    </option>
+                  </select>
+                </div>
+                <div v-if="isOllama">
+                  <label class="text-muted">GGUF file</label>
+                  <select
+                    v-model="form.ggufFile"
+                    :disabled="!ggufFiles.length"
                   >
-                    {{ g }}
-                  </option>
-                </select>
-                <div
-                  v-if="ggufError || (!ggufLoading && !ggufFiles.length)"
-                  class="text-error small mt-5"
-                >
-                  {{ ggufError || 'This model has no GGUF files. Ollama serves GGUF only.' }}
+                    <option
+                      v-for="g in ggufFiles"
+                      :key="g"
+                      :value="g"
+                    >
+                      {{ g }}
+                    </option>
+                  </select>
+                  <div
+                    v-if="ggufError || (!ggufLoading && !ggufFiles.length)"
+                    class="text-error small mt-5"
+                  >
+                    {{ ggufError || 'This model has no GGUF files. Ollama serves GGUF only.' }}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div class="text-muted small mt-5">
-              <template v-if="form.source === 'reference'">
-                An Ollama library name (<span class="mono">llama3.2:1b</span>), a Hugging Face GGUF with its quantization
-                (<span class="mono">hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M</span>), or an OCI registry reference to a
-                model pushed with <span class="mono">ollama push</span>. It is pulled when the deployment starts.
-              </template>
-              <template v-else-if="form.source === 'huggingface'">
-                Helix registers the repo as a model and downloads the weights when the deployment starts. The token secret is a Helix secret name, not the token itself.
-              </template>
-              <template v-else-if="form.source === 'github'">
-                Helix registers the repo, or one path in it, as a model through the GitHub API; plain git servers and
-                OCI registries aren't supported as model storage. {{ isOllama ? 'Ollama loads the first GGUF it finds.' : '' }}
-                The token secret is a Helix secret name.
-              </template>
-              <template v-else>
-                {{ isOllama
-                  ? 'A model with weights in Helix. A Hugging Face-backed model pulls just the chosen quantization; others are mounted whole.'
-                  : 'Models with weights in Helix, such as ones you fine-tuned or added from Hugging Face.' }}
-              </template>
-            </div>
-          </div>
-
-          <div class="panel mb-20">
-            <h3>Resources</h3>
-            <div class="form-grid three">
-              <LabeledInput
-                v-model:value="form.name"
-                label="Name"
-                @update:value="nameEdited = true"
-              />
-              <LabeledInput
-                v-model:value.number="form.gpu"
-                type="number"
-                :label="`GPUs (${ gpuCount } allocatable)`"
-                :min="isOllama ? 0 : 1"
-                :max="gpuCount"
-              />
-            </div>
-            <details class="mt-10">
-              <summary class="text-muted small">
-                Advanced
-              </summary>
-              <div class="form-grid three mt-10">
-                <LabeledInput
-                  v-model:value="form.diskSize"
-                  label="Disk size"
-                  placeholder="50Gi"
-                />
-                <LabeledInput
-                  v-if="!needsImage"
-                  v-model:value="form.imageName"
-                  label="Image override"
-                  :placeholder="isOllama ? OLLAMA_IMAGE.name : 'Helix default for vLLM'"
-                />
-                <LabeledInput
-                  v-if="!needsImage"
-                  v-model:value="form.imageTag"
-                  label="Image tag override"
-                  :placeholder="isOllama ? OLLAMA_IMAGE.tag : ''"
-                />
-                <label
-                  v-if="!isOllama"
-                  class="checkbox-row"
-                >
-                  <input
-                    v-model="form.loraEnabled"
-                    type="checkbox"
-                  >
-                  Serve LoRA adapters trained on this model
-                </label>
+              <div class="text-muted small mt-5">
+                <template v-if="form.source === 'reference'">
+                  An Ollama library name (<span class="mono">llama3.2:1b</span>), a Hugging Face GGUF with its quantization
+                  (<span class="mono">hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M</span>), or an OCI registry reference to a
+                  model pushed with <span class="mono">ollama push</span>. It is pulled when the deployment starts.
+                </template>
+                <template v-else-if="form.source === 'huggingface'">
+                  Helix registers the repo as a model and downloads the weights when the deployment starts. The token secret is a Helix secret name, not the token itself.
+                </template>
+                <template v-else-if="form.source === 'github'">
+                  Helix registers the repo, or one path in it, as a model through the GitHub API; plain git servers and
+                  OCI registries aren't supported as model storage. {{ isOllama ? 'Ollama loads the first GGUF it finds.' : '' }}
+                  The token secret is a Helix secret name.
+                </template>
+                <template v-else>
+                  {{ isOllama
+                    ? 'A model with weights in Helix. A Hugging Face-backed model pulls just the chosen quantization; others are mounted whole.'
+                    : 'Models with weights in Helix, such as ones you fine-tuned or added from Hugging Face.' }}
+                </template>
               </div>
-            </details>
+            </div>
+
+            <div class="panel mb-20">
+              <h3>Resources</h3>
+              <div class="form-grid three">
+                <LabeledInput
+                  v-model:value="form.name"
+                  label="Name"
+                  @update:value="nameEdited = true"
+                />
+                <LabeledInput
+                  v-model:value.number="form.gpu"
+                  type="number"
+                  :label="`GPUs (${ gpuCount } allocatable)`"
+                  :min="isOllama ? 0 : 1"
+                  :max="gpuCount"
+                />
+              </div>
+              <details class="mt-10">
+                <summary class="text-muted small">
+                  Advanced
+                </summary>
+                <div class="form-grid three mt-10">
+                  <LabeledInput
+                    v-model:value="form.diskSize"
+                    label="Disk size"
+                    placeholder="50Gi"
+                  />
+                  <LabeledInput
+                    v-if="!needsImage"
+                    v-model:value="form.imageName"
+                    label="Image override"
+                    :placeholder="isOllama ? OLLAMA_IMAGE.name : 'Helix default for vLLM'"
+                  />
+                  <LabeledInput
+                    v-if="!needsImage"
+                    v-model:value="form.imageTag"
+                    label="Image tag override"
+                    :placeholder="isOllama ? OLLAMA_IMAGE.tag : ''"
+                  />
+                  <label
+                    v-if="!isOllama"
+                    class="checkbox-row"
+                  >
+                    <input
+                      v-model="form.loraEnabled"
+                      type="checkbox"
+                    >
+                    Serve LoRA adapters trained on this model
+                  </label>
+                </div>
+              </details>
+            </div>
+          </template>
+          <div
+            v-else
+            class="panel mb-20"
+          >
+            <h3>Deployment configuration <span class="mono text-muted">{{ toEntityName(form.name) }}-config</span></h3>
+            <p class="text-muted small">
+              The body Helix receives. Edit any field (for example more <span class="mono">executor_config.additional_envs</span>); the name always comes from the form.
+              The model is still registered from the form's source.
+            </p>
+            <YamlEditor
+              :key="yamlKey"
+              v-model:value="yamlConfig"
+              :as-object="true"
+              class="config-yaml"
+            />
           </div>
 
           <ul
@@ -860,6 +911,8 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
   margin: 0;
   padding-left: 18px;
 }
+
+.config-yaml { min-height: 320px; }
 
 .form-actions {
   display: flex;

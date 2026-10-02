@@ -243,37 +243,64 @@ export async function ensureOllamaProvider(inst: HelixInstance, workspace: strin
 }
 
 /**
- * Registers the model when it comes from Hugging Face or GitHub, then creates
- * the config and the deployment. An existing config under the same name is
- * reused, so a deployment deleted earlier can be redeployed.
+ * Where the deployment's model comes from: the model entity Helix mounts and
+ * what the Ollama image loads. With `register`, a Hugging Face or GitHub source
+ * is registered as a fileset + model entity first; without it, nothing is
+ * created and the entity it would get is returned (for the YAML preview).
  */
-export async function createModelDeployment(inst: HelixInstance, workspace: string, f: DeploymentForm, onStage: (s: string) => void = () => {}): Promise<ModelDeployment> {
+async function modelSource(
+  inst: HelixInstance, workspace: string, f: DeploymentForm, register: boolean,
+): Promise<{ modelRef?: string; ollama?: { pull?: string; gguf?: string } }> {
   const baseName = f.name.trim();
   const tokenSecret = f.tokenSecret.trim() || undefined;
-  let modelRef: string | undefined;
-  let ollama: { pull?: string; gguf?: string } | undefined;
+
+  if (f.source === 'reference') return { ollama: { pull: f.reference.trim() } };
+  if (f.source === 'huggingface') {
+    return { modelRef: register ? await addHuggingFaceModel(inst, workspace, baseName, f.repoId, tokenSecret) : `${ workspace }/${ baseName }` };
+  }
+  if (f.source === 'github') {
+    const modelRef = register ? await addGitHubModel(inst, workspace, baseName, {
+      repo: f.githubRepo, revision: f.githubRevision, path: f.githubPath, tokenSecret,
+    }) : `${ workspace }/${ baseName }`;
+
+    return { modelRef, ...(f.engine === 'ollama' ? { ollama: { gguf: 'auto' } } : {}) };
+  }
+  if (f.engine === 'ollama') {
+    const ollama = await ollamaWorkspaceModel(inst, f.model, f.ggufFile);
+
+    return { ollama, ...(ollama.gguf ? { modelRef: f.model } : {}) };
+  }
+
+  return { modelRef: f.model };
+}
+
+/** The config body the form would create, without creating anything. */
+export async function previewDeploymentConfig(inst: HelixInstance, workspace: string, f: DeploymentForm): Promise<Record<string, unknown>> {
+  const { modelRef, ollama } = await modelSource(inst, workspace, f, false);
+
+  return buildDeploymentConfig(f, configName(f.name.trim()), modelRef, ollama);
+}
+
+/**
+ * Registers the model when it comes from Hugging Face or GitHub, then creates
+ * the config and the deployment. An existing config under the same name is
+ * reused, so a deployment deleted earlier can be redeployed. `configOverride`
+ * (the edited YAML) replaces the config built from the form; its name is
+ * always the form's.
+ */
+export async function createModelDeployment(
+  inst: HelixInstance, workspace: string, f: DeploymentForm, onStage: (s: string) => void = () => {}, configOverride?: Record<string, unknown>,
+): Promise<ModelDeployment> {
+  const baseName = f.name.trim();
 
   onStage('Registering the model…');
-  if (f.source === 'reference') {
-    ollama = { pull: f.reference.trim() };
-  } else if (f.source === 'huggingface') {
-    modelRef = await addHuggingFaceModel(inst, workspace, baseName, f.repoId, tokenSecret);
-  } else if (f.source === 'github') {
-    modelRef = await addGitHubModel(inst, workspace, baseName, {
-      repo: f.githubRepo, revision: f.githubRevision, path: f.githubPath, tokenSecret,
-    });
-    if (f.engine === 'ollama') ollama = { gguf: 'auto' };
-  } else if (f.engine === 'ollama') {
-    ollama = await ollamaWorkspaceModel(inst, f.model, f.ggufFile);
-    if (ollama.gguf) modelRef = f.model;
-  } else {
-    modelRef = f.model;
-  }
+  const { modelRef, ollama } = await modelSource(inst, workspace, f, true);
+  const config = configOverride ? { ...configOverride, name: configName(baseName) } : buildDeploymentConfig(f, configName(baseName), modelRef, ollama);
 
   onStage('Creating the deployment configuration…');
   try {
     await helixFetch(inst, `${ base(workspace) }/deployment-configs`, {
-      method: 'POST', body: JSON.stringify(buildDeploymentConfig(f, configName(baseName), modelRef, ollama)),
+      method: 'POST', body: JSON.stringify(config),
     });
   } catch (e: any) {
     if (e?.status !== 409) throw e;

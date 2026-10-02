@@ -5,7 +5,7 @@
 import type { AIWorkload } from '../../types/aiworkload-types';
 import { TIMEOUT_VALUES } from '../../utils/constants';
 import {
-  helixFetch, helixList, helixRawFetch, readSse,
+  HelixError, helixFetch, helixList, helixRawFetch, readSse,
   type HelixInstance, type HelixListParams, type HelixPage,
 } from './helix-client';
 
@@ -104,6 +104,56 @@ export function createSecret(inst: HelixInstance, workspace: string, name: strin
   return helixFetch(inst, `/apis/secrets/v2/workspaces/${ ws(workspace) }/secrets`, { method: 'POST', body: JSON.stringify({ name, value, ...(description ? { description } : {}) }) });
 }
 
+// ── Add provider ────────────────────────────────────────────────────────────
+
+export interface ProviderForm {
+  name:        string;
+  hostUrl:     string;
+  apiKey:      string;
+  description: string;
+}
+
+/** Why the provider form can't be saved yet, or null. */
+export function providerProblem(f: ProviderForm): string | null {
+  if (!toEntityName(f.name)) return 'Enter a name.';
+  if (!/^https?:\/\/\S+$/.test(f.hostUrl.trim())) return 'The URL must start with http:// or https://.';
+
+  return null;
+}
+
+/**
+ * The provider body. An API key becomes the secret `<name>-api-key`. No
+ * enabled_models means every served model; it is only sent when the user
+ * narrowed the served list.
+ */
+export function buildProviderRequest(f: ProviderForm, served: string[] = [], enabled: string[] = []): CreateProviderRequest {
+  const name = toEntityName(f.name);
+
+  return {
+    name,
+    host_url: f.hostUrl.trim().replace(/\/+$/, ''),
+    ...(f.description.trim() ? { description: f.description.trim() } : {}),
+    ...(f.apiKey ? { api_key_secret_name: `${ name }-api-key` } : {}),
+    ...(served.length && enabled.length < served.length ? { enabled_models: enabled } : {}),
+  };
+}
+
+/**
+ * Creates the API key secret (if any), then the provider. When the provider
+ * fails, the secret is deleted again, so a retry under the same name works.
+ */
+export async function addProvider(inst: HelixInstance, workspace: string, f: ProviderForm, served: string[] = [], enabled: string[] = []): Promise<HelixProvider> {
+  const body = buildProviderRequest(f, served, enabled);
+  const secret = body.api_key_secret_name;
+  if (secret) await createSecret(inst, workspace, secret, f.apiKey);
+  try {
+    return await createProvider(inst, workspace, body);
+  } catch (e) {
+    if (secret) await helixFetch(inst, `/apis/secrets/v2/workspaces/${ ws(workspace) }/secrets/${ encodeURIComponent(secret) }`, { method: 'DELETE' }).catch(() => {});
+    throw e;
+  }
+}
+
 /** Every page of a Helix list, up to `max` items. */
 export async function listAll<T>(load: (params: HelixListParams) => Promise<HelixPage<T>>, max = 1000): Promise<T[]> {
   const out: T[] = [];
@@ -159,20 +209,48 @@ export async function streamChatAt(
   const res = await helixRawFetch(inst, path, {
     method: 'POST', body: JSON.stringify(body), signal, headers: { Accept: 'text/event-stream, application/json', ...opts.headers },
   });
+  let gotText = false;
+  let finish: string | undefined;
+  const emit = (text: unknown) => {
+    if (typeof text === 'string' && text) {
+      gotText = true;
+      onDelta(text);
+    }
+  };
+  const checkError = (obj: any) => {
+    const err = replyError(obj);
+    if (err) throw new HelixError(err, res.status);
+    finish = obj?.choices?.[0]?.finish_reason || finish;
+  };
+  const noText = () => new HelixError(`The model returned an empty response${ finish ? ` (finish_reason: ${ finish })` : '' }`, res.status);
+
   if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
     const reply = await res.json();
-    const text = reply.choices?.[0]?.message?.content;
-    if (text) onDelta(text);
+    checkError(reply);
+    emit(reply.choices?.[0]?.message?.content);
+    if (!gotText) throw noText();
     return reply.usage || null;
   }
   let usage: ChatUsage | null = null;
   await readSse(res, (ev) => {
     const chunk = JSON.parse(ev.data);
+    checkError(chunk);
     if (chunk.usage) usage = chunk.usage;
-    const text = chunk.choices?.[0]?.delta?.content;
-    if (text) onDelta(text);
+    emit(chunk.choices?.[0]?.delta?.content);
   }, signal);
+  if (!gotText && !signal?.aborted) throw noText();
   return usage;
+}
+
+/** The error message in an OpenAI-, FastAPI- or plain-style error body, if any. */
+export function replyError(obj: any): string | null {
+  if (!obj || typeof obj !== 'object') return null;
+  const e = obj.error;
+  if (typeof e === 'string' && e) return e;
+  if (e && typeof e === 'object') return e.message || JSON.stringify(e);
+  if (typeof obj.detail === 'string' && obj.detail) return obj.detail;
+  if (!obj.choices && typeof obj.message === 'string' && obj.message) return obj.message;
+  return null;
 }
 
 // ── AIF inference endpoints ─────────────────────────────────────────────────

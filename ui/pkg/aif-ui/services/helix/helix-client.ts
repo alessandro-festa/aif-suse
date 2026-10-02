@@ -79,11 +79,17 @@ export async function helixRawFetch(inst: HelixInstance, path: string, init: Req
     },
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    // FastAPI puts errors in `detail` (a string, or a validation list)
+    const raw = await res.text().catch(() => '');
+    let body: any = null;
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch {}
+    // FastAPI puts errors in `detail` (a string, or a validation list); OpenAI-style routes in `error`
     const detail = body?.detail;
     const list = Array.isArray(detail) ? detail.map((d: any) => [d?.loc?.slice(1).join('.'), d?.msg].filter(Boolean).join(': ')).join('; ') : '';
-    const msg = typeof detail === 'string' ? detail : (list || body?.message || res.statusText || `HTTP ${ res.status }`);
+    const err = typeof body?.error === 'string' ? body.error : body?.error?.message;
+    const text = !body && raw.trim() ? raw.trim().slice(0, 300) : '';
+    const msg = typeof detail === 'string' ? detail : (list || err || body?.message || text || res.statusText || `HTTP ${ res.status }`);
     throw new HelixError(msg, res.status);
   }
   return res;
