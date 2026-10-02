@@ -32,3 +32,17 @@ network_policies:
     binaries:
       - { path: /usr/bin/python3.13 }
       - { path: /usr/bin/curl }
+  # Trace upload to Helix intake (POST only), on the Service name the Blueprint
+  # sets as agents.deployments.gateway_url_override
+  helix_intake:
+    name: helix-intake
+    endpoints:
+      - host: nemo-helix-api.nemo-helix.svc.cluster.local
+        port: 8080
+        protocol: rest
+        enforcement: enforce
+        allowed_ips: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+        rules:
+          - allow: { method: POST, path: /apis/intake/v2/workspaces/*/ingest/** }
+    binaries:
+      - { path: /usr/bin/python3.13 }

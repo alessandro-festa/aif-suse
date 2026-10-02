@@ -24,7 +24,23 @@ export const POLICY_BINARIES: { key: string; label: string; path: string }[] = [
 
 const bin = (key: string) => ({ path: POLICY_BINARIES.find(b => b.key === key)!.path });
 
-/** Helix's generated defaults; every policy is complete on its own. */
+// Trace upload to Helix intake (POST only). The host is the Service name the
+// Blueprint sets as agents.deployments.gateway_url_override (NHX_BASE_URL in
+// the sandbox); OpenShell wildcards can't cover the namespace label.
+const HELIX_INTAKE: SandboxPolicy = {
+  name:      'helix-intake',
+  endpoints: [{
+    host:        'nemo-helix-api.nemo-helix.svc.cluster.local',
+    port:        8080,
+    protocol:    'rest',
+    enforcement: 'enforce',
+    allowed_ips: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
+    rules:       [{ allow: { method: 'POST', path: '/apis/intake/v2/workspaces/*/ingest/**' } }],
+  }],
+  binaries: [bin('python')],
+};
+
+/** Helix's generated defaults plus trace upload; every policy is complete on its own. */
 function basePolicy(network: SandboxPolicy): SandboxPolicy {
   return {
     version:           1,
@@ -35,7 +51,7 @@ function basePolicy(network: SandboxPolicy): SandboxPolicy {
     },
     landlock:         { compatibility: 'best_effort' },
     process:          { run_as_user: 'sandbox', run_as_group: 'sandbox' },
-    network_policies: network,
+    network_policies: { ...network, helix_intake: HELIX_INTAKE },
   };
 }
 

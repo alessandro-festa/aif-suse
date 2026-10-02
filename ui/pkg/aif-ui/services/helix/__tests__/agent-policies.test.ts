@@ -34,6 +34,7 @@ describe('buildCustomPolicy', () => {
         }],
         binaries: [{ path: '/usr/bin/python3.13' }, { path: '/usr/bin/curl' }],
       },
+      helix_intake: SANDBOX_POLICIES[0].policy.network_policies.helix_intake,
     });
   });
 

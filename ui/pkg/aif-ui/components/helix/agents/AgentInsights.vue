@@ -53,11 +53,10 @@ const defaultModel = ref('');
 const fastModel    = ref('');
 const modelRefs = computed(() => models.value.map(m => `${ m.workspace || props.workspace }/${ m.name }`));
 
-// Telemetry off means no traces, so nothing to analyze
+// Telemetry off means no traces, so nothing to analyze. Helix wires a Fabric
+// agent's export to Intake unless telemetry.enabled is false.
 const sendsTraces = computed(() => {
-  const t = props.config?.telemetry;
-
-  return !props.config || (!!t && Object.keys(t).length > 0) || props.config.config_format !== FABRIC_FORMAT;
+  return !props.config || props.config.config_format !== FABRIC_FORMAT || props.config.telemetry?.enabled !== false;
 });
 
 watch(analysis, (c) => {

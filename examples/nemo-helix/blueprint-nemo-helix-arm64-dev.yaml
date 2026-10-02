@@ -80,6 +80,9 @@ spec:
             # Fabric agents (nemo-agents-spec-v1) without an image of their
             # own (build/helix-fabric-agent/); private, kind-load it
             default_image: ghcr.io/alessandro-festa/helix-fabric-agent:0.7.0-dev.bbcf1aa6
+            # Agents post their traces to NHX_BASE_URL. The chart's short
+            # Service name doesn't resolve from the openshell namespace.
+            gateway_url_override: http://nemo-helix-api.nemo-helix.svc.cluster.local:8080
         deployments:
           default_executor: local-k8s
           executors:

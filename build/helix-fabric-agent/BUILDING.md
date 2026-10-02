@@ -43,11 +43,17 @@ as `inference-only.yaml`.
 
 | Policy | Allows |
 |---|---|
-| `inference-only.yaml` | Nothing beyond `https://inference.local`, which the supervisor brokers without a rule |
+| `inference-only.yaml` | Nothing beyond `https://inference.local`, which the supervisor brokers without a rule, and trace upload |
 | `anthropic.yaml` | `api.anthropic.com:443` for the claude CLI and Python |
 | `openai.yaml` | `api.openai.com:443` for the codex CLI and Python |
 | `github-readonly.yaml` | GET/HEAD on `api.github.com` and `raw.githubusercontent.com` for curl and Python |
 | `rancher.yaml` | `rancher.cattle-system:443` (the in-cluster Rancher Service) for Python, as a raw tunnel (`tls: skip`) with `allowed_ips` for private addresses |
+
+Every policy also carries `helix_intake`: POST to `/apis/intake/v2/workspaces/*/ingest/**`
+on `nemo-helix-api.nemo-helix.svc.cluster.local:8080`, so Fabric agents can upload
+their traces. It needs the Blueprint's `agents.deployments.gateway_url_override`
+set to that URL; the chart's short Service name doesn't resolve from the
+`openshell` namespace.
 
 Things to know when writing one:
 
