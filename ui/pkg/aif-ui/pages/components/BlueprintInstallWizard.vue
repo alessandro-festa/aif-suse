@@ -62,7 +62,7 @@ const registryCreds = ref<any>(null);
 // requirement immediately, instead of freezing the mount-time component list.
 const missingCreds = computed(() => {
   if (!registryCreds.value) return [];
-  const enabledComponents = (blueprint.value?.spec.components || []).filter((c) => isComponentEnabled(c, componentValues.value));
+  const enabledComponents = (blueprint.value?.spec.components || []).filter((c) => isComponentEnabled(componentValues.value, c.chartName, c.defaultEnabled));
   return missingCredentialsForBlueprint(enabledComponents, registryCreds.value);
 });
 const CRED_LABELS: Record<RequiredCredential, string> = {

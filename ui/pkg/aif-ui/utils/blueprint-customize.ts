@@ -18,6 +18,22 @@ export function deepMergeValues(base: Record<string, any>, override: Record<stri
   return result;
 }
 
+// componentOverride returns the override values the operator applies to a
+// component: the first componentValues entry for it that carries values
+// (resolveComponentValues takes the first match, so later duplicates are ignored).
+export function componentOverride(overrides: ComponentValueOverride[] | undefined, chartName: string): Record<string, any> | undefined {
+  return (overrides || []).find((o) => o.componentName === chartName && o.values != null)?.values;
+}
+
+// isComponentEnabled mirrors the operator's check (BlueprintComponent.EnabledFor):
+// the first componentValues entry that sets enabled decides; otherwise the
+// Blueprint's defaultEnabled, where unset means enabled.
+export function isComponentEnabled(overrides: ComponentValueOverride[] | undefined, chartName: string, defaultEnabled = true): boolean {
+  const enabled = (overrides || []).find((o) => o.componentName === chartName)?.enabled;
+
+  return enabled ?? defaultEnabled;
+}
+
 // seedComponentValues computes the starting per-component values shown in the
 // Customize step: each Blueprint component's baked-in defaults, deep-merged
 // with any existing override for that component. Passing no `existing` (a
@@ -26,11 +42,10 @@ export function seedComponentValues(
   components: BlueprintComponent[],
   existing: ComponentValueOverride[] = [],
 ): Record<string, Record<string, any>> {
-  const overrideByName = new Map(existing.map((o) => [o.componentName, o.values || {}]));
   const seed: Record<string, Record<string, any>> = {};
   for (const c of components) {
     const base = c.values || {};
-    const override = overrideByName.get(c.chartName);
+    const override = componentOverride(existing, c.chartName);
     seed[c.chartName] = override ? deepMergeValues(base, override) : { ...base };
   }
   return seed;
@@ -95,18 +110,6 @@ export function diffComponentValues(
   return overrides;
 }
 
-// isComponentEnabled mirrors the operator's BlueprintComponent.EnabledFor: an
-// override's explicit enabled wins, otherwise the Blueprint's defaultEnabled
-// (unset means enabled).
-export function isComponentEnabled(
-  component: BlueprintComponent,
-  overrides: ComponentValueOverride[] = [],
-): boolean {
-  const override = overrides.find((o) => o.componentName === component.chartName);
-
-  return override?.enabled ?? component.defaultEnabled ?? true;
-}
-
 // seedComponentEnabled computes the starting per-component enabled state shown
 // in the Customize step, mirroring seedComponentValues: each component starts
 // at its Blueprint default unless an existing override sets enabled.
@@ -116,7 +119,7 @@ export function seedComponentEnabled(
 ): Record<string, boolean> {
   const seed: Record<string, boolean> = {};
   for (const c of components) {
-    seed[c.chartName] = isComponentEnabled(c, existing);
+    seed[c.chartName] = isComponentEnabled(existing, c.chartName, c.defaultEnabled);
   }
   return seed;
 }

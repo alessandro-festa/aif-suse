@@ -65,7 +65,7 @@ const props = defineProps<Props>();
 const t = useT();
 
 const excludedNames = computed(() => new Set(
-  props.components.filter((c) => !isComponentEnabled(c, props.componentValues)).map((c) => c.chartName),
+  props.components.filter((c) => !isComponentEnabled(props.componentValues, c.chartName, c.defaultEnabled)).map((c) => c.chartName),
 ));
 // customizedValues excludes entries with no values (only toggled enabled) and entries for an
 // excluded component — both already show up as the "Excluded" badge above, and re-listing an
