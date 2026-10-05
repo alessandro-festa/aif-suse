@@ -1,0 +1,97 @@
+--- a/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/config.py
++++ b/plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/config.py
+@@ -80,6 +80,24 @@
+         description="Force plaintext (True) or TLS (False). When None, derived from the endpoint scheme.",
+     )
+     tls: OpenShellTLSConfig | None = Field(default=None, description="mTLS material for an https gateway.")
++    # AIF dev patch: a gateway on another cluster hands out sandbox service URLs under its
++    # own routing domain and internal port, which do not resolve from this cluster.
++    service_endpoint: str | None = Field(
++        default=None,
++        description=(
++            "Externally reachable https://host:port of a remote gateway's listener. When set "
++            "together with service_domain, the agents gateway reaches sandbox service URLs "
++            "under service_domain through it: TLS to this address with this executor's tls "
++            "material, and the sandbox host sent as the Host header."
++        ),
++    )
++    service_domain: str | None = Field(
++        default=None,
++        description=(
++            "The remote gateway's service routing domain: its first wildcard server SAN "
++            "without '*.', for example ds1.openshell.localhost."
++        ),
++    )
+     request_timeout_seconds: int = Field(
+         default=120,
+         ge=1,
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/gateway.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/gateway.py
+@@ -31,6 +31,7 @@
+ import json
+ import logging
+ import os
++import ssl
+ from collections.abc import AsyncIterator, Awaitable, Callable
+ from datetime import UTC, datetime, timedelta
+ from urllib.parse import urljoin, urlparse, urlunparse
+@@ -59,6 +60,8 @@
+ from nemo_agents_plugin.fabric.session_manager import DEFAULT_IDLE_SESSION_TIMEOUT_SECONDS
+ from nemo_agents_plugin.session_lifecycle import session_expiration_is_due
+ from nemo_agents_plugin.session_protocol import SESSION_ID_HEADER
++from nemo_deployments_plugin.backends.openshell.config import OpenShellExecutorConfig, OpenShellTLSConfig
++from nemo_deployments_plugin.config import DeploymentsConfig
+ from nemo_helix_plugin.authz import CallerKind, path_rule
+ from nemo_helix_plugin.dependencies import get_effective_principal_id
+ from nemo_helix_plugin.entity_client import (
+@@ -655,6 +658,26 @@
+     return json.dumps(data).encode()
+ 
+ 
++def _remote_openshell_route(host: str) -> tuple[str, ssl.SSLContext] | None:
++    """AIF dev patch: the external listener and TLS context of the remote openshell
++    executor whose ``service_domain`` serves *host*, or None for any other endpoint."""
++    for entry in DeploymentsConfig.get().executors:
++        if entry.backend != "openshell":
++            continue
++        cfg = OpenShellExecutorConfig.model_validate(entry.config)
++        if not (cfg.service_endpoint and cfg.service_domain and host.endswith(f".{cfg.service_domain}")):
++            continue
++        tls = cfg.tls or OpenShellTLSConfig()
++        context = ssl.create_default_context(cafile=tls.ca_cert_path)
++        # The OpenShell chart mints a CA without an Authority Key Identifier, which
++        # Python 3.13's strict X.509 mode rejects; the chain itself is still verified.
++        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
++        if tls.client_cert_path and tls.client_key_path:
++            context.load_cert_chain(tls.client_cert_path, tls.client_key_path)
++        return cfg.service_endpoint, context
++    return None
++
++
+ async def _proxy(
+     request: Request,
+     endpoint: str,
+@@ -706,6 +729,15 @@
+     if session_id is not None:
+         headers[SESSION_ID_HEADER] = session_id
+ 
++    # AIF dev patch: a sandbox on a remote OpenShell gateway is reached through that
++    # gateway's external listener, after the origin check above has passed.
++    verify: ssl.SSLContext | bool = True
++    remote = _remote_openshell_route(endpoint_parsed.hostname or "")
++    if remote is not None:
++        service_endpoint, verify = remote
++        headers["host"] = endpoint_parsed.netloc
++        target_url = urlunparse(urlparse(target_url)._replace(scheme="https", netloc=urlparse(service_endpoint).netloc))
++
+     body = await request.body()
+     if strip_request_model and is_openai_compatible_uri(trailing_uri):
+         stripped = _strip_request_model(body)
+@@ -742,6 +774,7 @@
+             # SSRF defense in depth: never let an agent's 3xx response redirect
+             # us off the validated origin.
+             follow_redirects=False,
++            verify=verify,
+         ) as client:
+             async with client.stream(
+                 method=request.method,

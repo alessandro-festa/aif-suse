@@ -5,6 +5,7 @@ FROM ${BASE}
 # 0001: agents docker mode may run on an openshell executor (Studio -> OpenShell).
 # 0002: an agent's policy.yaml (Ethos fileset) becomes its OpenShell sandbox policy.
 # 0003: the agents logs API reads a sandboxed deployment's log from OpenShell.
+# 0004: agent chat reaches a sandbox on a remote OpenShell gateway (multi-cluster).
 COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py \
      /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/deployments_backend.py
 COPY plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py \
@@ -13,3 +14,7 @@ COPY plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/bac
      /app/.venv/lib/python3.13/site-packages/nemo_deployments_plugin/backends/openshell/backend.py
 COPY plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployment_logs.py \
      /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/api/v2/deployment_logs.py
+COPY plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/config.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_deployments_plugin/backends/openshell/config.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/api/v2/gateway.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/api/v2/gateway.py
