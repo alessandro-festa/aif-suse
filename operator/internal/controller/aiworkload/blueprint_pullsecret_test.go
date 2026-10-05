@@ -698,6 +698,28 @@ func TestInjectorFor_VendorEmptyDefaultsToSUSE(t *testing.T) {
 	}
 }
 
+// A Blueprint component on a custom repo keeps the NVIDIA injector only when it
+// declares vendor nvidia; every other vendor stays on the noop injector, and
+// App sources (injectorForRepo) never get an exception.
+func TestInjectorForComponent_CustomRepo(t *testing.T) {
+	r := &AIWorkloadReconciler{}
+	custom := clusterRepoInfo{Custom: true}
+	if _, ok := r.injectorForComponent(aiplatformv1alpha1.ComponentVendorNvidia, custom).(*nvidiaInjector); !ok {
+		t.Errorf("custom repo + vendor nvidia did not yield *nvidiaInjector")
+	}
+	for _, v := range []aiplatformv1alpha1.ComponentVendor{aiplatformv1alpha1.ComponentVendorSUSE, aiplatformv1alpha1.ComponentVendorNone, ""} {
+		if _, ok := r.injectorForComponent(v, custom).(*noopInjector); !ok {
+			t.Errorf("custom repo + vendor %q did not yield *noopInjector", v)
+		}
+	}
+	if _, ok := r.injectorForRepo(aiplatformv1alpha1.ComponentVendorNvidia, custom).(*noopInjector); !ok {
+		t.Errorf("injectorForRepo: custom repo + vendor nvidia did not yield *noopInjector")
+	}
+	if _, ok := r.injectorForComponent(aiplatformv1alpha1.ComponentVendorSUSE, clusterRepoInfo{}).(*suseInjector); !ok {
+		t.Errorf("non-custom repo + vendor suse did not yield *suseInjector")
+	}
+}
+
 func TestInjectNvidiaPullSecretRefs_OperatorImagePullSecrets(t *testing.T) {
 	cases := []struct {
 		name string

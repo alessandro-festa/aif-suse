@@ -22,7 +22,6 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/SUSE/aif-operator/internal/catalog"
 	"github.com/SUSE/aif-operator/internal/credentials"
 	"sigs.k8s.io/yaml"
 )
@@ -50,19 +49,11 @@ func TestBundledBlueprintChartReposAreSettingsManaged(t *testing.T) {
 		credentials.ClusterRepoSUSERegistry:          true,
 		credentials.ClusterRepoNvidia:                true,
 		credentials.ClusterRepoNvidiaBlueprint:       true,
-		// Both follow registryEndpoints.openShell in an air-gapped install.
-		credentials.ClusterRepoOpenshell:          true,
-		credentials.ClusterRepoOpenshellWorkspace: true,
-	}
-	// NGC team repos derived from the bundled catalog are provisioned when
-	// connected and aliased to the NVIDIA mirror when air-gapped.
-	teams := catalog.ClassifyNGCTeamRepos()
-	for _, u := range append(append([]string{}, teams.Public...), teams.Gated...) {
-		name, err := catalog.NGCClusterRepoName(u)
-		if err != nil {
-			t.Fatalf("name NGC team repo %s: %v", u, err)
-		}
-		managed[name] = true
+		// Custom repos the administrator adds in Settings before installing the
+		// bundled NeMo Helix Blueprint (docs/nemo-helix-prerequisites.md). The
+		// operator does not provision them, so their names are a documented contract.
+		"nemo-helix-nightly": true,
+		"openshell":          true,
 	}
 	type blueprint struct {
 		Kind string `json:"kind"`

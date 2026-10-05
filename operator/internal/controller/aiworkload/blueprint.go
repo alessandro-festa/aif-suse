@@ -456,7 +456,7 @@ func (r *AIWorkloadReconciler) ensureBlueprintHelmOp(
 	// blueprint component override the workload-level TargetNamespace. The
 	// injector and the HelmOp's defaultNamespace below both consume this.
 	ns := componentNamespace(w, c)
-	created, err := r.injectorForRepo(c.Vendor, repoInfo).Apply(ctx, r.localCC(), ns, repoInfo, vals, targetsLocalCluster(w))
+	created, err := r.injectorForComponent(c.Vendor, repoInfo).Apply(ctx, r.localCC(), ns, repoInfo, vals, targetsLocalCluster(w))
 	if err != nil {
 		return "", fmt.Errorf("inject secrets for %s: %w", c.ChartName, err)
 	}
@@ -774,6 +774,18 @@ func (r *AIWorkloadReconciler) injectorForRepo(vendor aiplatformv1alpha1.Compone
 	return r.injectorFor(vendor)
 }
 
+// injectorForComponent is injectorForRepo for Blueprint components, whose
+// vendor is written by the Blueprint author rather than guessed by the UI. An
+// explicit vendor "nvidia" keeps the NVIDIA injector even on a custom repo: a
+// Blueprint that pulls an NGC chart through an admin-added repo (e.g.
+// nemo-helix-nightly) still needs ngc-api / ngc-secret for its nvcr.io images.
+func (r *AIWorkloadReconciler) injectorForComponent(vendor aiplatformv1alpha1.ComponentVendor, repoInfo clusterRepoInfo) secretInjector {
+	if repoInfo.Custom && vendor == aiplatformv1alpha1.ComponentVendorNvidia {
+		return r.injectorFor(vendor)
+	}
+	return r.injectorForRepo(vendor, repoInfo)
+}
+
 // noopInjector delivers no pull secrets and leaves chart values untouched. Used
 // for custom repos, whose image pulls rely on the repo's own credentials rather
 // than the operator's registry pull-secret machinery.
@@ -1071,7 +1083,7 @@ func (r *AIWorkloadReconciler) ensureBlueprintGitFile(
 		return "", fmt.Errorf("resolve component values for %s: %w", c.ChartName, err)
 	}
 	ns := componentNamespace(w, c)
-	created, err := r.injectorForRepo(c.Vendor, repoInfo).Apply(ctx, r.localCC(), ns, repoInfo, vals, targetsLocalCluster(w))
+	created, err := r.injectorForComponent(c.Vendor, repoInfo).Apply(ctx, r.localCC(), ns, repoInfo, vals, targetsLocalCluster(w))
 	if err != nil {
 		return "", fmt.Errorf("inject secrets for %s: %w", c.ChartName, err)
 	}

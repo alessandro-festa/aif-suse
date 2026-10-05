@@ -82,8 +82,20 @@
     "velero": "https://apps.rancher.io/logos/velero.png",
     "vllm": "https://apps.rancher.io/logos/vllm.png"
   },
+  "nemo-helix-nightly": {
+    "nemo-helix": "https://raw.githubusercontent.com/SUSE/aif/main/ui/pkg/aif-ui/assets/nvidia-logo.svg"
+  },
   "openshell": {
-    "helm-chart": "https://github.com/NVIDIA/OpenShell/raw/main/docs/brand/assets/openshell-avatar-512.png",
+    "helm-chart": "https://github.com/NVIDIA/OpenShell/raw/main/docs/brand/assets/openshell-avatar-512.png"
+  },
+  "openshell-workspace": {
     "openshell-workspace": "https://github.com/NVIDIA/OpenShell/raw/main/docs/brand/assets/openshell-avatar-512.png"
+  },
+  "volcano-sh": {
+    "volcano": "https://raw.githubusercontent.com/cncf/artwork/main/projects/volcano/icon/color/volcano-icon-color.png"
+  },
+  "kyverno": {
+    "kyverno": "https://raw.githubusercontent.com/cncf/artwork/main/projects/kyverno/icon/color/kyverno-icon-color.png",
+    "kyverno-policies": "https://raw.githubusercontent.com/cncf/artwork/main/projects/kyverno/icon/color/kyverno-icon-color.png"
   }
 }

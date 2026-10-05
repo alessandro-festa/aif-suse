@@ -59,11 +59,13 @@ Deploy the matching operator and extension versions to enable direct chart check
 ## NVIDIA NeMo Helix Blueprint (preview)
 
 A bundled Blueprint, **NVIDIA NeMo Helix** 0.7.0, installs the Helix platform
-from the gated NGC repository `nvidia/nemo-helix` (ClusterRepo
-`nvidia-nemo-helix`), with the optional OpenShell gateway, which is off by
-default. It needs the NVIDIA credential. See
-[nemo-helix-prerequisites.md](../nemo-helix-prerequisites.md) for the manual
-prerequisites.
+from NVIDIA's public GHCR nightly chart, with the optional OpenShell
+gateway, which is off by default. It needs the NVIDIA credential and two custom
+repositories added in Settings first: `nemo-helix-nightly` and `openshell`.
+GHCR nightlies are pruned after a few days, so update the pinned chart version
+before installing. See
+[nemo-helix-prerequisites.md](../nemo-helix-prerequisites.md#chart-repositories)
+for the repository table and the other manual prerequisites.
 
 Blueprint components gained three generic fields:
 
@@ -74,8 +76,9 @@ Blueprint components gained three generic fields:
   upgrades and reinstalls.
 - `vendor: none` turns off credential injection for a component.
 
-AI Factory also manages the anonymous ClusterRepos `volcano-sh` and `kyverno`,
-used by NeMo Helix multi-node GPU jobs. They have no air-gap mirror yet.
+A Blueprint component with `vendor: nvidia` keeps its NGC pull secrets even when
+its chart comes from a custom repository. Other custom-repository components
+still get no operator-managed pull secrets.
 
 ### Agentic Platform pages (preview)
 

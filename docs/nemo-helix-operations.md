@@ -15,7 +15,7 @@ This page does not repeat them.
 
 | Blueprint | File | Components | Use |
 |---|---|---|---|
-| Bundled `nvidia-nemo-helix` 0.7.0 | `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | Helix (NGC, `vendor: nvidia`), OpenShell gateway (default off) | Product path. Needs the NVIDIA credential. Not installed live yet: NGC 0.7.0 was unpublished at writing |
+| Bundled `nvidia-nemo-helix` 0.7.0 | `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | Helix (GHCR nightly, `vendor: nvidia`), OpenShell gateway (default off) | Product path. Needs the NVIDIA credential and a current nightly `chartVersion`. Not installed live yet: NGC 0.7.0 returned 403 |
 | Dev example `nemo-helix-dev` 0.5.1 | `examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml` | Helix from our arm64 build, Volcano, Kyverno, OpenSandbox, OpenShell gateway (all optional components default off) | arm64 kind + Rancher dev loop. Carries the agent values (`docker_executor`, `default_image`, `gateway_url_override`) |
 
 The dev example needs the arm64 images and chart from
@@ -30,12 +30,15 @@ auth Secret as BUILDING.md describes.
 1. Prepare storage: a ReadWriteMany StorageClass for the 200Gi jobs volume, or on a
    single node override `core.storage.accessModes` to `[ReadWriteOnce]`.
 2. For the bundled Blueprint, configure the NVIDIA credential in AI Factory Settings.
-3. If you enable the OpenShell gateway, install the Agent Sandbox controller first
+3. In Settings, add the custom repositories the Blueprint names: `nemo-helix-nightly`
+   and `openshell` for the bundled one; `openshell`, `volcano-sh` and `kyverno` for
+   the dev example ([table](nemo-helix-prerequisites.md#chart-repositories)).
+4. If you enable the OpenShell gateway, install the Agent Sandbox controller first
    ([install guide, section 4](nemo-helix-prerequisites-install.md#4-openshell-gateway--agent-sandbox)).
-4. In the UI, open **Agentic Platform → Overview → Enable**, pick the Blueprint, and
+5. In the UI, open **Agentic Platform → Overview → Enable**, pick the Blueprint, and
    choose the optional components. The Overview preflight warns about missing amd64
    nodes, RWX storage and GPUs.
-5. Wait for the AIWorkload to reach Running (about 1–10 minutes). The Overview then
+6. Wait for the AIWorkload to reach Running (about 1–10 minutes). The Overview then
    shows the instance, its version and the `/status` service list.
 
 Install from the UI or the operator REST API (`POST /api/v1/namespaces/{ns}/aiworkloads`

@@ -23,12 +23,14 @@ There are two Blueprints:
 
 - **Bundled `nvidia-nemo-helix` 0.7.0**
   (`charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml`): Helix
-  from the gated NGC repository `nvidia/nemo-helix`, plus the OpenShell gateway
-  (default off). Bundled Blueprints may only use chart repositories that the
-  operator manages in air-gapped mode as well
-  (`TestBundledBlueprintChartReposAreSettingsManaged`). Volcano and Kyverno
-  have no mirror endpoint, and OpenSandbox has no public chart, so none of
-  the three is bundled.
+  from NVIDIA's public GHCR nightly chart (`nemo-helix-nightly`), plus the OpenShell gateway
+  (default off). Both come from custom repositories that the administrator
+  adds in Settings first (see [Chart repositories](#chart-repositories)).
+  Apart from those two documented names, bundled Blueprints may only use chart
+  repositories that the operator manages
+  (`TestBundledBlueprintChartReposAreSettingsManaged`). OpenSandbox has no
+  public chart, so it is not bundled; Volcano and Kyverno stay in the dev
+  example.
 - **arm64 dev example**
   (`examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml`): our arm64
   build, plus Volcano, Kyverno, OpenSandbox and the OpenShell gateway, all
@@ -46,8 +48,61 @@ controllers. A per-instance Blueprint cannot own them in a product:
   sequenced.
 
 For the product, these components move to a catalog and the Helix enable flow
-**detects** them instead of installing them. The next section says which
+**detects** them instead of installing them. The section after next says which
 catalog.
+
+## Chart repositories
+
+The operator does not create ClusterRepos for OpenShell (upstream removed them
+before 2.3.0-rc.1), NeMo Helix, Volcano or Kyverno. Add them as **custom
+repositories** in AI Factory → Settings, *before* installing a
+NeMo Helix Blueprint. A Blueprint component names its repository by
+`chartRepo`, so the **Repository Name** must match exactly.
+
+| Repository Name | Type | URL | Credentials | Used by |
+|---|---|---|---|---|
+| `nemo-helix-nightly` | OCI | `oci://ghcr.io/nvidia-nemo/nemo-helix/nemo-helix` | none | Bundled Blueprint, `nemo-helix` component |
+| `openshell` | OCI | `oci://ghcr.io/nvidia/openshell/helm-chart` | none | Both Blueprints, OpenShell gateway (`helm-chart`) |
+| `openshell-workspace` | OCI | `oci://ghcr.io/nvidia/openshell/openshell-workspace` | none | OpenShell tenant namespaces (optional) |
+| `volcano-sh` | Helm | `https://volcano-sh.github.io/helm-charts` | none | Dev example, `volcano` component |
+| `kyverno` | Helm | `https://kyverno.github.io/kyverno/` | none | Dev example, `kyverno` component |
+
+NeMo Helix comes from NVIDIA's public GHCR nightly chart, not from NGC: the NGC
+repository `nvidia/nemo-helix` (`https://helm.ngc.nvidia.com/nvidia/nemo-helix`)
+returned 403 for 0.7.0 even with a valid NGC key (2026-10-05). GHCR publishes
+only `0.7.0-nightly-<timestamp>` prereleases, its images are multi-arch (amd64
+and arm64), and **NVIDIA prunes nightlies after a few days**: the Blueprint's
+pinned `chartVersion` stops resolving once its tag is gone, so bump it to a
+current tag before installing.
+
+The NVIDIA credential must still be configured in Settings: the Helix component
+is `vendor: nvidia`, so the operator creates `ngc-api` (the NGC key the chart
+uses for model downloads) and `ngc-secret` (pull secret for the `nvcr.io` job
+images), even though the chart comes from a custom repository. Other
+custom-repo components get no operator pull secrets.
+
+The equivalent `Settings` spec:
+
+```yaml
+spec:
+  customRepos:
+  - {name: nemo-helix-nightly, type: oci, url: oci://ghcr.io/nvidia-nemo/nemo-helix/nemo-helix}
+  - {name: openshell, type: oci, url: oci://ghcr.io/nvidia/openshell/helm-chart}
+  - {name: openshell-workspace, type: oci, url: oci://ghcr.io/nvidia/openshell/openshell-workspace}
+  - {name: volcano-sh, type: helm, url: https://volcano-sh.github.io/helm-charts}
+  - {name: kyverno, type: helm, url: https://kyverno.github.io/kyverno/}
+```
+
+Notes:
+
+- OpenShell publishes each chart as its own OCI repository, so the URL ends in
+  the chart name. The operator does not append the chart name a second time.
+- A custom repository cannot take a name that already belongs to a ClusterRepo
+  without the custom-repo label. On a cluster upgraded from a fork build that
+  still created these repos, delete the old ClusterRepos first; running
+  workloads keep working, because their HelmOps carry the chart URL themselves.
+- In an air-gapped install, point the custom repositories at your mirror.
+  There is no `registryEndpoints` entry for them.
 
 ## Components and recommended placement
 
@@ -230,14 +285,14 @@ them:
 - **`vendor: none`**. No credential injection at all. For charts that break
   on the injected values: Kyverno reads `imagePullSecrets` as a map.
 
-ClusterRepos `volcano-sh` and `kyverno` are managed by the Settings controller,
-anonymous, and have no air-gap mirror yet.
+The chart repositories are admin-added custom repositories, not operator-managed
+ClusterRepos: see [Chart repositories](#chart-repositories).
 
 Known gaps:
 
-- NGC `nvidia/nemo-helix` 0.7.0 is not published yet (release notes date:
-  2026-10-06), so the bundled Blueprint has not been installed live. Its values
-  were rendered against the arm64 dev chart at the same commit.
+- NGC `nvidia/nemo-helix` 0.7.0 is not downloadable (403 with a valid key,
+  2026-10-05), so the bundled Blueprint uses the GHCR nightly, whose pinned tag
+  goes stale within days. The bundled Blueprint has not been installed live.
 - Helix stays up with the `openshell` executor configured while the gateway is
   off: the backend opens its gRPC channel lazily, so nothing dials the gateway
   until a deployment selects that executor. This is verified in the code only,

@@ -8,8 +8,8 @@ group is labelled **Agentic Platform**.
 > Status: prototype on branch `nv-bp-comm`, developed and verified on an arm64
 > kind + Rancher dev cluster with a CPU-only Helix (`0.7.0-dev.bbcf1aa6`, our
 > arm64 build) and Ollama models. Nothing that needs a real GPU has run. NGC
-> `nvidia/nemo-helix` 0.7.0 was not yet published when this was written, so the
-> bundled Blueprint has not been installed live. This guide targets anyone
+> `nvidia/nemo-helix` 0.7.0 was not downloadable when this was written, so the
+> bundled Blueprint uses the GHCR nightly chart and has not been installed live. This guide targets anyone
 > maintaining the feature or preparing it for upstream merge.
 
 Related documents:
@@ -52,8 +52,10 @@ Rancher UI (aif-ui extension, Vue 3)
 ```
 
 - **Operator** installs Helix like any Blueprint. The changes for Helix are generic
-  Blueprint fields (`defaultEnabled`, `generatedSecrets`, `vendor: none`), two
-  managed ClusterRepos, the bundled Blueprint, and Fleet robustness fixes.
+  Blueprint fields (`defaultEnabled`, `generatedSecrets`, `vendor: none`), NGC pull
+  secrets for `vendor: nvidia` components on custom repos, the bundled Blueprint,
+  and Fleet robustness fixes. Its chart repositories are custom repos the admin
+  adds in Settings ([prerequisites](nemo-helix-prerequisites.md#chart-repositories)).
 - **UI** discovers Helix installs from AIWorkloads and calls Helix directly
   through the Rancher service proxy. There is no operator proxy, no Helix ingress
   and no new CRD. Helix auth is off; Rancher's `services/proxy` RBAC is the gate.
@@ -74,15 +76,14 @@ Rancher UI (aif-ui extension, Vue 3)
 | `internal/controller/aiworkload/bundle_resync_test.go`, `keys_test.go`, `generated_secrets_test.go`, `blueprint_component_values_test.go` | Tests for the above |
 | `internal/api/aiworkload.go` | REST validator honours `defaultEnabled` |
 | `internal/cluster/bundle_client.go` | Bundle client support for the generated-secret bundles |
-| `internal/credentials/credentials.go`, `internal/controller/settings/settings_controller.go` | Anonymous managed ClusterRepos `volcano-sh` and `kyverno` (no air-gap mirror) |
-| `internal/catalog/default-catalog.json` | Catalog entry `nemo-helix` (library `nvidia`) |
-| `internal/controller/settings/bundled_blueprints_test.go` | Bundled Blueprints may only use Settings-managed repos |
+| `internal/controller/aiworkload/blueprint.go` (`injectorForComponent`) | A `vendor: nvidia` component keeps the NVIDIA injector (`ngc-api`, `ngc-secret`) on a custom repo |
+| `internal/controller/settings/bundled_blueprints_test.go` | Bundled Blueprints may only use Settings-managed repos, plus the documented custom repos `nemo-helix-nightly` and `openshell` |
 
 **Blueprints, examples, builds**
 
 | Path | Role |
 |---|---|
-| `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | Bundled Blueprint: Helix (NGC, `vendor: nvidia`) + OpenShell gateway (default off) |
+| `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | Bundled Blueprint: Helix (GHCR nightly, `vendor: nvidia`) + OpenShell gateway (default off) |
 | `charts/aif-operator/files/blueprints/suse-default.yaml` | Lists the `nvidia-nemo-helix` family |
 | `examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml` | arm64 dev Blueprint `nemo-helix-dev` 0.5.1: our images, RWO storage, agent values, Volcano/Kyverno/OpenSandbox/OpenShell (default off) |
 | `examples/nemo-helix/opensandbox/` | Vendored OpenSandbox wrapper chart + README |
@@ -478,7 +479,7 @@ Full list with consequences: [design spec](superpowers/specs/2026-09-30-nemo-hel
 | `ui/pkg/aif-ui/services/helix/samples/email-security-triage.ts` | `EMAIL_SECURITY_TRIAGE_YAML` | verbatim NVIDIA copy at the pin |
 | `build/nemo-helix-arm64/build.sh`, `build/helix-fabric-agent/build.sh` | `HELIX_COMMIT`, `TAG` | `bbcf1aa6…`, `0.7.0-dev.bbcf1aa6` |
 | `examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml` | `api`/`core` image tag, `default_image`, `gateway_url_override` | `0.7.0-dev.bbcf1aa6-aif2`; patch 0003 (logs) needs the `-aif3` overlay |
-| `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | `nemo-helix` chart, OpenShell `helm-chart` | 0.7.0 (NGC, unpublished at writing), 0.0.116 |
+| `charts/aif-operator/files/blueprints/nvidia-nemo-helix-0-7-0.yaml` | `nemo-helix` chart, OpenShell `helm-chart` | `0.7.0-nightly-20261003032759` (GHCR; nightlies are pruned within days), 0.0.116 |
 | dev example | Volcano, Kyverno, OpenSandbox wrapper | 1.9.0, 3.8.2, 0.1.0 |
 | `build/ollama-helix/Dockerfile` | `BASE` | AppCo `ollama:0.21.2-11.48`; dev loop `ollama/ollama:0.32.14` |
 | `build/helix-fabric-agent/Dockerfile` | `BASE_IMAGE`, `UV_IMAGE` | OpenShell BCI sandbox base, uv 0.10.10 |

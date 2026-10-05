@@ -14,8 +14,8 @@
 #   kubectl apply -f examples/nemo-helix/blueprint-nemo-helix-arm64-dev.yaml
 #
 # Needs the ClusterRepos nemo-helix-arm64 (oci://ghcr.io/alessandro-festa/nemo-helix-arm64)
-# and nemo-helix-opensandbox (examples/nemo-helix/opensandbox/); volcano-sh,
-# kyverno and openshell are operator-managed.
+# and nemo-helix-opensandbox (examples/nemo-helix/opensandbox/), plus the custom repos
+# volcano-sh, kyverno and openshell (docs/nemo-helix-prerequisites.md#chart-repositories).
 apiVersion: ai-factory.suse.com/v1alpha1
 kind: Blueprint
 metadata:
