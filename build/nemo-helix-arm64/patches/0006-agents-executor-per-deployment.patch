@@ -1,0 +1,140 @@
+--- a/packages/nemo_helix_plugin/src/nemo_helix_plugin/agents/types.py
++++ b/packages/nemo_helix_plugin/src/nemo_helix_plugin/agents/types.py
+@@ -337,6 +337,15 @@
+             "Resolved and snapshotted onto the deployment at create time."
+         ),
+     )
++    # AIF dev patch: pick the deployments-plugin executor (e.g. a remote cluster's
++    # OpenShell gateway) instead of the platform's per-mode default.
++    executor: str | None = Field(
++        default=None,
++        description=(
++            "Container modes only: name of the deployments-plugin executor to run on. Must serve "
++            "the deployment mode. Defaults to the executor configured for the mode."
++        ),
++    )
+ 
+ 
+ CreateAgentDeploymentRequest: TypeAlias = CreateDeploymentRequest
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/entities.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/entities.py
+@@ -364,6 +364,13 @@
+             "the platform-owned NAT/Fabric server command."
+         ),
+     )
++    executor: str | None = Field(
++        default=None,
++        description=(
++            "Container modes only: the deployments-plugin executor chosen at create time. "
++            "None means the executor configured for the deployment mode."
++        ),
++    )
+     plugin_deployment: str = Field(
+         default="",
+         description=(
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployments.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployments.py
+@@ -43,7 +43,11 @@
+     merge_environment_spec_into_agent_config,
+     resolve_environment,
+ )
+-from nemo_agents_plugin.runner.deployments_backend import require_deployment_mode_available
++from nemo_agents_plugin.runner.deployments_backend import (
++    executor_backend,
++    require_deployment_mode_available,
++    require_executor_matches_mode,
++)
+ from nemo_agents_plugin.schema import (
+     CreateDeploymentRequest,
+     DeploymentFilter,
+@@ -114,6 +118,12 @@
+     # Stricter than the controller's reconcile-time check, which runs after a pending deployment exists.
+     try:
+         await asyncio.to_thread(require_deployment_mode_available, AgentsConfig.get().deployments, body.deployment_mode)
++        if body.executor is not None:
++            if not is_container_deployment_mode(body.deployment_mode):
++                raise ValueError("executor requires deployment_mode 'docker' or 'k8s'.")
++            if await asyncio.to_thread(executor_backend, body.executor) is None:
++                raise ValueError(f"Unknown executor {body.executor!r}.")
++            await asyncio.to_thread(require_executor_matches_mode, body.executor, body.deployment_mode)
+     except ValueError as exc:
+         raise HTTPException(status_code=400, detail=str(exc)) from exc
+ 
+@@ -163,6 +173,7 @@
+         deployment_mode=body.deployment_mode,
+         image=body.image,
+         use_image_entrypoint=body.use_image_entrypoint,
++        executor=body.executor,
+         plugin_deployment=deployment_name if is_container_deployment_mode(body.deployment_mode) else "",
+     ).with_auth_context(current_auth_context())
+     try:
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/controller.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/controller.py
+@@ -557,6 +557,7 @@
+                 resources=dep.compute.resources if dep.compute is not None else None,
+                 secrets=dep.secrets or None,
+                 use_image_entrypoint=dep.use_image_entrypoint,
++                executor=dep.executor,
+             )
+         except Exception as exc:
+             logger.exception("Failed to start agent for deployment '%s'", dep.name)
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/backend.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/backend.py
+@@ -105,6 +105,7 @@
+         resources: ComputeResources | None = None,
+         secrets: dict[str, str] | None = None,
+         use_image_entrypoint: bool = False,
++        executor: str | None = None,
+     ) -> DeploymentInfo:
+         """Start the agent process; returns status="starting".
+ 
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/in_memory.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/in_memory.py
+@@ -282,6 +282,7 @@
+         resources: ComputeResources | None = None,
+         secrets: dict[str, str] | None = None,
+         use_image_entrypoint: bool = False,
++        executor: str | None = None,
+     ) -> DeploymentInfo:
+         """Start a local deployment for NAT workflows or Platform-owned agents."""
+         # created_by drives on-behalf-of delegation only for container modes (via
+@@ -290,7 +291,7 @@
+         # resources (compute spec) and secrets (secret-env refs) only apply to
+         # container modes; subprocess runs in-process on the platform host with no
+         # resource isolation and injects no managed secrets.
+-        del image, deployment_mode, created_by, auth_context, resources, secrets, use_image_entrypoint
++        del image, deployment_mode, created_by, auth_context, resources, secrets, use_image_entrypoint, executor
+         if config.get("config_format") == NEMO_AGENTS_SPEC_CONFIG_FORMAT:
+             return await self._create_fabric_deployment(workspace, name, config, port, agent=agent)
+ 
+--- a/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
++++ b/plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py
+@@ -689,6 +689,7 @@
+         resources: ComputeResources | None = None,
+         secrets: dict[str, str] | None = None,
+         use_image_entrypoint: bool = False,
++        executor: str | None = None,
+     ) -> DeploymentInfo:
+         """Create DeploymentConfig + Deployment entities for the agent container."""
+         del port  # Host port is allocated by the deployments executor, not agents.
+@@ -699,8 +700,10 @@
+                 error=f"DeploymentsRunnerBackend does not support deployment_mode={deployment_mode!r}.",
+             )
+ 
++        # AIF dev patch: an explicit executor (validated at create time) wins over the per-mode default.
++        executor = executor or executor_for_mode(self._config, deployment_mode)
+         try:
+-            require_executor_matches_mode(executor_for_mode(self._config, deployment_mode), deployment_mode)
++            require_executor_matches_mode(executor, deployment_mode)
+         except ValueError as exc:
+             logger.error("Refusing to deploy agent %r: %s", name, exc)
+             return DeploymentInfo(name=name, status="failed", error=str(exc))
+@@ -838,7 +841,7 @@
+                 name=name,
+                 workspace=workspace,
+                 deployment_config=name,
+-                executor=executor_for_mode(self._config, deployment_mode),
++                executor=executor,
+                 desired_state="READY",
+                 status="PENDING",
+             ).with_auth_context(auth_context)

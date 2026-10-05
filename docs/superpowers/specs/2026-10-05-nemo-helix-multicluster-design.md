@@ -152,9 +152,9 @@ Also needed:
 
 | Phase | Scope |
 |---|---|
-| MC1 | Agentic Runtime Blueprint + operator: runtime PKI generation and delivery, external address recorded on the workload |
-| MC2 | Central executor entries rendered from runtime workloads; chart patch for core controller volumes; patch 0004 upstream PR |
-| MC3 | Helix agents: executor/cluster per deployment; per-executor trace URL |
+| MC1 | Agentic Runtime Blueprint + operator: runtime PKI generation and delivery, external address recorded on the workload. **Built 2026-10-05**: `examples/nemo-helix/blueprint-agentic-runtime.yaml`, Blueprint field `generatedTLS` (operator CA, server and client certificates, delivery gate), `examples/nemo-helix/openshell-runtime-config` (hook Job setting the gateway provider and route, image `build/openshell-cli`). Verified live on `downstream-2`: certificates delivered before the gateway, the chart's PKI job kept the operator CA, central Helix's client certificate created automatically, strict mTLS from central |
+| MC2 | Central executor entries rendered from runtime workloads; chart patch for core controller volumes (**built**: patch 0005); patch 0004 upstream PR |
+| MC3 | Helix agents: executor/cluster per deployment (**built**: patch 0006, image `-aif5`, verified live: deploy to `openshell-ds2` while the default stays `openshell-ds1`); per-executor trace URL |
 | MC4 | UI: Agentic Runtimes page, deploy-to-cluster, cross-cluster model discovery, Switchyard router form |
 | MC5 | Security: Helix OIDC, gateway OIDC + Helix bearer token, authenticated ingress for IGW/Intake |
 | MC6 | Smart routing: newer Switchyard in the IGW plugin, or a standalone router component |

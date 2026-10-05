@@ -1,0 +1,33 @@
+--- a/k8s/helm/templates/core/controller-deployment.yaml
++++ b/k8s/helm/templates/core/controller-deployment.yaml
+@@ -126,10 +126,16 @@
+             - name: config
+               mountPath:  /etc/nhx/config.yaml
+               subPath: config.yaml
++            {{- with .Values.core.controller.extraVolumeMounts }}
++            {{- toYaml . | nindent 12 }}
++            {{- end }}
+       volumes:
+         - name: config
+           configMap:
+             name: {{ include "nemo-helix.platform-configmap" . }}
++        {{- with .Values.core.controller.extraVolumes }}
++        {{- toYaml . | nindent 8 }}
++        {{- end }}
+       {{- with .Values.core.controller.nodeSelector }}
+       nodeSelector:
+         {{- toYaml . | nindent 8 }}
+--- a/k8s/helm/values.yaml
++++ b/k8s/helm/values.yaml
+@@ -1028,6 +1028,11 @@
+     controllers: []
+     # -- Additional arguments to pass to the Core Controller service
+     extraArgs: []
++    # -- Additional volume mounts for the controller container, for example the client
++    # certificates of a remote OpenShell executor (it builds the executor registry too).
++    extraVolumeMounts: []
++    # -- Additional volumes for the controller pod.
++    extraVolumes: []
+ 
+     # -- Service configuration for the controller service. This only configures a headless service for DNS resolution.
+     # @default -- This object has the following default values for the service configuration.

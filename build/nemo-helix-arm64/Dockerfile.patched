@@ -6,6 +6,8 @@ FROM ${BASE}
 # 0002: an agent's policy.yaml (Ethos fileset) becomes its OpenShell sandbox policy.
 # 0003: the agents logs API reads a sandboxed deployment's log from OpenShell.
 # 0004: agent chat reaches a sandbox on a remote OpenShell gateway (multi-cluster).
+# 0006: an agent deployment may name its executor (deploy to a chosen cluster).
+# (0005 is a chart-only patch: build.sh chart packages it.)
 COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/deployments_backend.py \
      /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/deployments_backend.py
 COPY plugins/nemo-deployments/src/nemo_deployments_plugin/entities.py \
@@ -18,3 +20,15 @@ COPY plugins/nemo-deployments/src/nemo_deployments_plugin/backends/openshell/con
      /app/.venv/lib/python3.13/site-packages/nemo_deployments_plugin/backends/openshell/config.py
 COPY plugins/nemo-agents/src/nemo_agents_plugin/api/v2/gateway.py \
      /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/api/v2/gateway.py
+COPY packages/nemo_helix_plugin/src/nemo_helix_plugin/agents/types.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_helix_plugin/agents/types.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/entities.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/entities.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/api/v2/deployments.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/api/v2/deployments.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/controller.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/controller.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/backend.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/backend.py
+COPY plugins/nemo-agents/src/nemo_agents_plugin/runner/in_memory.py \
+     /app/.venv/lib/python3.13/site-packages/nemo_agents_plugin/runner/in_memory.py

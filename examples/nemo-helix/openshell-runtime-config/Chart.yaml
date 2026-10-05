@@ -1,0 +1,6 @@
+apiVersion: v2
+name: openshell-runtime-config
+description: Configures an OpenShell gateway after install - an inference provider and the gateway-wide inference.local route - from Helm values, so an Agentic Runtime needs no CLI step.
+type: application
+version: 0.1.0
+appVersion: "0.0.116"

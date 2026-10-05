@@ -106,7 +106,7 @@ with no QEMU. `nhx-api` is about 2.5 GB and `nhx-tasks` about 2.9 GB.
 - **Single-node storage.** kind's `local-path` is RWO only, so the values
   set `core.storage.accessModes: [ReadWriteOnce]` and `size: 20Gi`.
 
-## Patched overlay (`-aif4`)
+## Patched overlay (`-aif5`)
 
 `patches/` holds local changes to upstream Helix that the prototype needs.
 Instead of a full rebuild, `Dockerfile.patched` copies the patched Python
@@ -116,12 +116,12 @@ files over the pinned `nhx-api` image:
 cd ~/work/nemo-helix                     # checkout at HELIX_COMMIT
 git apply <aif-suse>/build/nemo-helix-arm64/patches/*.patch
 docker build -f <aif-suse>/build/nemo-helix-arm64/Dockerfile.patched \
-  -t ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif4 .
-kind load docker-image ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif4 \
+  -t ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif5 .
+kind load docker-image ghcr.io/alessandro-festa/nemo-helix-arm64/nhx-api:0.7.0-dev.bbcf1aa6-aif5 \
   --name sims-datacenter
 ```
 
-Then set `api.image.tag` and `core.image.tag` to the `-aif4` tag. Leave
+Then set `api.image.tag` and `core.image.tag` to the `-aif5` tag. Leave
 `platformConfig.image_tag` alone: the task images are unpatched.
 
 | Patch | Why |
@@ -130,9 +130,26 @@ Then set `api.image.tag` and `core.image.tag` to the `-aif4` tag. Leave
 | `0002-agents-sandbox-policy-from-ethos` | Helix accepts a per-deployment OpenShell policy only as a file path on the API host, and agent deployments never set one, so every agent sandbox gets the generated default-deny policy. The patch adds an inline `policy` to the deployment's `backendConfig.openshell`. It also makes a Fabric deploy move `policy.yaml` from the agent's `{agent}-ethos` fileset into that field instead of copying it into the sandbox. The platform egress rule is still injected, and an invalid policy fails the deployment. Pre-baked policies: `build/helix-fabric-agent/policies/`. Product path: an upstream PR. |
 | `0003-agents-logs-from-openshell` | The agents logs API (`/deployments/{name}/logs` and `/logs/stream`) reads only the log files that `subprocess` deployments write on the API host, so Studio shows no logs for a deployment in an OpenShell sandbox. The patch adds `read_serve_log` to the OpenShell backend, which tails the sandbox's `/tmp/nemo-serve.log` by line. A container-mode deployment on an `openshell` executor is now read through it: `next_offset` and the stream's event ids are line numbers instead of byte offsets, and the stream polls every 2 s. Product path: an upstream PR. |
 | `0004-agents-chat-to-remote-openshell-gateway` | Multi-cluster: an `openshell` executor may point at a gateway on another cluster (`gateway_endpoint: https://<node>:<nodeport>` plus `tls` client material), and Helix then creates sandboxes there. But the gateway hands out sandbox service URLs under its routing domain and internal port (`https://<sandbox>--http.openshell.localhost:8080/`), which resolve to Helix's own loopback, so chat fails. The patch adds `service_endpoint` and `service_domain` to the openshell executor config. When an agent endpoint's host ends in `.<service_domain>`, the agents gateway connects to `service_endpoint` instead, sends the sandbox host as the `Host` header, and uses the executor's CA and client certificate. Give each remote gateway its own domain with the chart value `pkiInitJob.serverDnsNames: ["*.<cluster>.openshell.localhost"]`. The OpenShell CA has no Authority Key Identifier, so the patch clears Python 3.13's `VERIFY_X509_STRICT`; the chain is still verified. Verified live 2026-10-05: chat from central Helix reached an agent sandbox on downstream-1. Product path: an upstream PR. |
+| `0005-chart-core-controller-extra-volumes` | Chart only (`build.sh chart`). The core controller builds the deployments executor registry too, so a remote OpenShell executor's client certificate must be mounted there as well as in the API pod, but only `api.extraVolumes` existed. Adds `core.controller.extraVolumes` and `core.controller.extraVolumeMounts`. Product path: an upstream PR. |
+| `0006-agents-executor-per-deployment` | Agents choose an executor only by mode (`agents.deployments.docker_executor` / `k8s_executor`), so one platform could reach one OpenShell gateway per mode. The patch adds an optional `executor` to `POST /apis/agents/v2/workspaces/{ws}/deployments` and stores it on the deployment. The API rejects an unknown executor, one whose backend does not serve the mode, and any executor for `subprocess`. Unset keeps the per-mode default. This is what lets the UI deploy an agent to a chosen cluster. Product path: an upstream PR. |
 
 Adding a patched file means adding a matching `COPY` line to
 `Dockerfile.patched`.
+
+Tests: run upstream's unit tests inside the overlay image against the patched
+checkout (the Docker VM cannot see the Mac's `/tmp`, so mount a directory under
+`$HOME`):
+
+```bash
+docker run --rm -v "$PWD":/src -w /src --entrypoint sh <image> -c \
+  '/app/.venv/bin/python -m ensurepip -q; /app/.venv/bin/python -m pip install -q pytest pytest-asyncio respx pytest-mock pytest-httpserver;
+   /app/.venv/bin/python -m pytest -q -c /dev/null --confcutdir=plugins -o asyncio_mode=auto plugins/nemo-agents/tests/unit'
+```
+
+Six upstream tests in `plugins/nemo-agents/tests/unit` that read subprocess
+deployment logs fail with patch 0003 applied (`test_logs_*`, 500 instead of
+200). They fail the same way without 0006; the 0003 change to the logs API is
+the cause.
 
 Remote executor example (patch 0004). The client certificate files must be
 mounted into both the API pod (`api.extraVolumes`) and the core controller,

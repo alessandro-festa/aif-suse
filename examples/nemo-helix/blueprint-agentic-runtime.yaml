@@ -1,0 +1,108 @@
+# Agentic Runtime: what a downstream cluster runs so that a central NeMo Helix
+# (the Agentic Platform Blueprint on the management cluster) can place agents
+# and models on it. Design: docs/superpowers/specs/2026-10-05-nemo-helix-multicluster-design.md.
+#
+# Install one AIWorkload per runtime cluster, in the central Helix namespace, so
+# the operator-issued client certificate for Helix ("<workload>-openshell-client")
+# lands where Helix mounts it. The Agentic Platform UI's "Add runtime" form sets
+# the per-install values through componentValues:
+#   helm-chart:               pkiInitJob.serverIpAddresses / serverDnsNames
+#                             (external address, "*.<cluster>.openshell.localhost"),
+#                             service type and port, user auth
+#   ollama | vllm:            models (choose the engine for the cluster's hardware)
+#   openshell-runtime-config: provider + model for the gateway's inference.local
+#
+# Prerequisites on the runtime cluster: Agent Sandbox v1.0.4 (CRDs + controller).
+# Custom repos in Settings: openshell, openshell-runtime-config,
+# application-collection credentials for the engines.
+#
+#   kubectl apply -f examples/nemo-helix/blueprint-agentic-runtime.yaml
+apiVersion: ai-factory.suse.com/v1alpha1
+kind: Blueprint
+metadata:
+  labels:
+    ai-factory.suse.com/blueprint-name: agentic-runtime
+    ai-factory.suse.com/blueprint-version: 0.1.0
+  name: agentic-runtime-0-1-0
+spec:
+  displayName: SUSE AI Factory Agentic Runtime
+  version: 0.1.0
+  description: >-
+    Runs agents and models for a central SUSE AI Factory Agentic Platform: the
+    OpenShell gateway (sandboxes, reached over mTLS), an optional inference
+    engine (Ollama for CPU, vLLM for GPU), and the gateway's inference route.
+  source: SUSE
+  components:
+  - chartName: helm-chart
+    chartRepo: openshell
+    chartVersion: 0.0.116
+    releaseName: openshell
+    targetNamespace: openshell
+    vendor: suse
+    # The operator issues the gateway PKI before the chart installs: server
+    # certificate (external address included) and in-cluster client certificate
+    # here, a separate client certificate for central Helix on the management
+    # cluster. The chart's PKI job then finds the TLS Secrets and only mints the
+    # sandbox JWT keys.
+    generatedTLS:
+      serverSecretName: openshell-server-tls
+      clientSecretName: openshell-client-tls
+      externalClientSecretName: openshell-client
+      dnsNames:
+      - openshell
+      - openshell.openshell
+      - openshell.openshell.svc
+      - openshell.openshell.svc.cluster.local
+      - localhost
+      - "*.openshell.localhost"
+      ipAddresses:
+      - 127.0.0.1
+      sanValuePaths:
+      - pkiInitJob.serverIpAddresses
+      - pkiInitJob.serverDnsNames
+    values:
+      server:
+        disableTls: false
+        telemetryEnabled: false
+        auth:
+          # Central Helix sends no user token yet, so a gateway it drives needs
+          # either OIDC plus a Helix token patch, or this lab-only exception.
+          allowUnauthenticatedUsers: false
+      service:
+        type: NodePort
+        nodePort: 30880
+      pkiInitJob:
+        enabled: true
+        serverIpAddresses: []
+        serverDnsNames: []
+  - chartName: ollama
+    chartRepo: application-collection
+    chartVersion: 1.55.0
+    targetNamespace: ollama
+    vendor: suse
+    defaultEnabled: false
+    values:
+      ollama:
+        models:
+          pull: []
+          run: []
+      persistentVolume:
+        enabled: true
+        size: 20Gi
+  - chartName: vllm
+    chartRepo: application-collection
+    chartVersion: 0.1.10
+    targetNamespace: vllm
+    vendor: suse
+    defaultEnabled: false
+  - chartName: openshell-runtime-config
+    chartRepo: openshell-runtime-config
+    chartVersion: 0.1.0
+    targetNamespace: openshell
+    vendor: none
+    values:
+      gateway:
+        endpoint: https://openshell.openshell.svc.cluster.local:8080
+        clientTlsSecretName: openshell-client-tls
+      provider:
+        name: ""

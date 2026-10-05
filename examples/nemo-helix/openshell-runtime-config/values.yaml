@@ -1,0 +1,31 @@
+# The openshell CLI image (build/openshell-cli). Match the gateway version.
+image:
+  repository: ghcr.io/alessandro-festa/openshell-cli
+  tag: "0.0.116"
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+gateway:
+  # In-cluster gateway endpoint. Its server certificate must carry this name.
+  endpoint: https://openshell.openshell.svc.cluster.local:8080
+  # kubernetes.io/tls Secret with tls.crt, tls.key and ca.crt of a client
+  # certificate the gateway trusts (the chart's openshell-client-tls).
+  clientTlsSecretName: openshell-client-tls
+  workspace: default
+  # Seconds to wait for the gateway to answer before failing.
+  waitSeconds: 300
+
+# The provider the inference route points at. Leave name empty to skip.
+provider:
+  name: ""
+  type: openai
+  # Passed as --credential KEY=VALUE.
+  credentials:
+    OPENAI_API_KEY: empty
+  # Passed as --config KEY=VALUE.
+  config: {}
+  #   OPENAI_BASE_URL: http://ollama.ollama.svc.cluster.local:11434/v1
+
+# Model served on inference.local. Needs provider.name.
+inference:
+  model: ""
