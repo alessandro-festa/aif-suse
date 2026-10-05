@@ -49,91 +49,95 @@ const fmt = (iso: string) => (iso ? new Date(iso.endsWith('Z') ? iso : `${ iso }
 
 <template>
   <div class="runtime-detail">
+    <!-- What matters at a glance -->
+    <div class="summary">
+      <span>
+        Agents here use
+        <strong v-if="route">{{ route.model }}</strong>
+        <em v-else class="text-muted">an unrecorded model</em>
+        <span v-if="routeWhere" class="text-muted"> · runs on {{ routeWhere }}</span>
+        <span v-if="route && !route.applied" class="tag">set by hand</span>
+      </span>
+      <span class="sep">|</span>
+      <span>{{ here.length }} agent{{ here.length === 1 ? '' : 's' }}</span>
+      <span class="sep">|</span>
+      <span>{{ servedHere.length }} model{{ servedHere.length === 1 ? '' : 's' }} served here</span>
+    </div>
+
     <div class="cols">
       <section>
-        <h4>Gateway</h4>
-        <dl>
-          <dt>Reached at</dt>
-          <dd>{{ runtime.central ? 'in-cluster Service' : (runtime.gatewayEndpoint || '— (not connected)') }}</dd>
-          <template v-if="runtime.serviceDomain">
-            <dt>Service domain</dt><dd><code>*.{{ runtime.serviceDomain }}</code></dd>
-          </template>
-          <template v-if="runtime.addresses.length">
-            <dt>Node addresses</dt><dd>{{ runtime.addresses.join(', ') }}</dd>
-          </template>
-          <dt>Helix executor</dt>
-          <dd>{{ runtime.executor || '—' }}<span v-if="runtime.executor && runtime.executor === defaultExecutor" class="text-muted"> (default for docker deployments)</span></dd>
-          <template v-if="clientSecret">
-            <dt>Helix client certificate</dt><dd><code>{{ clientSecret }}</code> (operator-issued)</dd>
-          </template>
-          <dt>User auth</dt>
-          <dd>{{ runtime.labAuthException ? 'lab exception: unauthenticated users accepted (mTLS required)' : (runtime.central ? 'in-cluster' : 'mTLS + user token') }}</dd>
-        </dl>
+        <h5>Agents</h5>
+        <p v-if="!here.length" class="text-muted">None.</p>
+        <ul v-else class="lean">
+          <li v-for="d in here" :key="d.name">
+            <BadgeState :color="statusColor(d.status)" :label="d.status" />
+            <span class="name" :title="`Agent ${ d.agent }`">{{ d.name }}</span>
+            <span
+              v-if="(observed[d.agent] || [])[0]"
+              class="text-muted"
+              :title="(observed[d.agent] || []).map(o => `${ o.model }: ${ o.calls } call(s), last ${ fmt(o.lastSeen) }, on ${ locationsLabel(locations[o.model]) }`).join('\n')"
+            >
+              → {{ observed[d.agent][0].model }}
+              <i
+                v-if="!configured(d.agent).includes(observed[d.agent][0].model)"
+                class="icon icon-info text-warning"
+                :title="`Configured: ${ configured(d.agent).join(', ') || 'none' }. In a sandbox the agent uses the runtime's inference route.`"
+              />
+            </span>
+            <span v-else class="text-muted">→ no traces yet</span>
+          </li>
+        </ul>
       </section>
       <section>
-        <h4>Model for agents here (<code>inference.local</code>)</h4>
-        <template v-if="route">
-          <p><strong>{{ route.model }}</strong> via <code>{{ route.provider }}</code></p>
-          <p v-if="routeWhere" class="text-muted">Runs on: {{ routeWhere }}</p>
-          <p class="text-muted small">{{ route.applied ? 'Set by the runtime (openshell-runtime-config).' : 'Recorded on the runtime and applied by hand (lab).' }} {{ route.baseUrl }}</p>
-        </template>
-        <p v-else class="text-muted">
-          Not recorded. {{ runtime.central ? 'The central gateway\'s route is set with the openshell CLI after install.' : 'Set it with the Add runtime form or by hand (lab runbook, section 6).' }}
-          The agents' own config model is ignored inside a sandbox; the traces below show what they really used.
+        <h5>Models served here</h5>
+        <p v-if="!servedHere.length" class="text-muted">
+          None{{ runtime.engines.length ? ` (${ runtime.engines.join(', ') } is not a Helix provider yet)` : '' }}.
         </p>
+        <ul v-else class="lean">
+          <li v-for="m in servedHere" :key="m.id" :title="m.locs.map(l => l.hostUrl).join(', ')">
+            <span class="name">{{ m.id }}</span>
+            <span class="text-muted">via {{ m.locs.map(l => l.provider.split('/').pop()).join(', ') }}</span>
+          </li>
+        </ul>
       </section>
     </div>
 
-    <section>
-      <h4>Agents running here ({{ here.length }})</h4>
-      <p v-if="!here.length" class="text-muted">None.</p>
-      <table v-else class="table small">
-        <thead>
-          <tr><th>Deployment</th><th>Agent</th><th>Status</th><th>Configured model</th><th>Models really used (traces)</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="d in here" :key="d.name">
-            <td class="mono">{{ d.name }}<div v-if="d.executor" class="text-muted">executor {{ d.executor }}</div></td>
-            <td>{{ d.agent }}</td>
-            <td><BadgeState :color="statusColor(d.status)" :label="d.status" /></td>
-            <td>{{ configured(d.agent).join(', ') || '—' }}</td>
-            <td>
-              <div v-for="o in (observed[d.agent] || [])" :key="o.model">
-                {{ o.model }} <span class="text-muted">· {{ locationsLabel(locations[o.model]) }} · {{ o.calls }} call{{ o.calls === 1 ? '' : 's' }} · last {{ fmt(o.lastSeen) }}</span>
-              </div>
-              <span v-if="!(observed[d.agent] || []).length" class="text-muted">no traces yet</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="text-muted small">Models really used are per agent (all its deployments), from its LLM spans.</p>
-    </section>
-
-    <section>
-      <h4>Models served from this cluster ({{ servedHere.length }})</h4>
-      <p v-if="!servedHere.length" class="text-muted">
-        No Helix model is served from here{{ runtime.engines.length ? ` (engine ${ runtime.engines.join(', ') } is not registered as a Helix provider)` : '' }}.
-      </p>
-      <table v-else class="table small">
-        <thead><tr><th>Model</th><th>Provider</th><th>Endpoint</th></tr></thead>
-        <tbody>
-          <tr v-for="m in servedHere" :key="m.id">
-            <td>{{ m.id }}</td>
-            <td>{{ m.locs.map(l => l.provider).join(', ') }}</td>
-            <td class="mono">{{ m.locs.map(l => l.hostUrl).join(', ') }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <details class="connection">
+      <summary>Connection details</summary>
+      <dl>
+        <dt>Reached at</dt>
+        <dd>{{ runtime.central ? 'in-cluster Service' : (runtime.gatewayEndpoint || 'not connected') }}</dd>
+        <template v-if="runtime.serviceDomain">
+          <dt>Service domain</dt><dd><code>*.{{ runtime.serviceDomain }}</code></dd>
+        </template>
+        <template v-if="runtime.addresses.length">
+          <dt>Node addresses</dt><dd>{{ runtime.addresses.join(', ') }}</dd>
+        </template>
+        <dt>Helix executor</dt>
+        <dd>{{ runtime.executor || '—' }}<span v-if="runtime.executor && runtime.executor === defaultExecutor" class="text-muted"> (default)</span></dd>
+        <template v-if="clientSecret">
+          <dt>Client certificate</dt><dd><code>{{ clientSecret }}</code></dd>
+        </template>
+        <dt>User auth</dt>
+        <dd>{{ runtime.labAuthException ? 'lab exception (mTLS only)' : (runtime.central ? 'in-cluster' : 'mTLS + user token') }}</dd>
+        <template v-if="route">
+          <dt>Inference route</dt><dd><code>{{ route.provider }}</code> · {{ route.baseUrl }}</dd>
+        </template>
+      </dl>
+    </details>
   </div>
 </template>
 
 <style lang="scss" scoped>
-.runtime-detail { padding: 12px 16px; border: 1px solid var(--border); border-radius: 4px; margin: 8px 0 16px; }
+.runtime-detail { padding: 10px 14px; border-left: 3px solid var(--primary); background: var(--box-bg); margin: 4px 0 12px; }
+.summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.sep { color: var(--border); }
+.tag { margin-left: 6px; font-size: 0.75em; padding: 1px 6px; border-radius: 8px; background: var(--warning-banner-bg, #fff3cd); }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+h5 { margin: 0 0 6px; text-transform: uppercase; font-size: 0.75em; letter-spacing: 0.05em; color: var(--muted); }
+.lean { list-style: none; margin: 0; padding: 0; li { display: flex; gap: 8px; align-items: center; padding: 3px 0; } }
+.name { font-family: monospace; }
+.connection { margin-top: 10px; font-size: 0.9em; summary { cursor: pointer; color: var(--link); } }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
 dt { color: var(--muted); }
-.small { font-size: 0.85em; }
-.mono { font-family: monospace; }
-section { margin-bottom: 12px; }
 </style>

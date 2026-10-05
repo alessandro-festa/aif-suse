@@ -256,7 +256,7 @@ Observability. An unknown executor, or an executor with `subprocess`, is a 400.
 
 ## 9. The UI (Agentic Platform menu)
 
-Build `helix.37` or later and load it with Developer Load
+Build `helix.38` or later and load it with Developer Load
 (`http://127.0.0.1:4500/aif-ui-<version>/aif-ui-<version>.umd.min.js`).
 
 | Page | What it does | Code |
