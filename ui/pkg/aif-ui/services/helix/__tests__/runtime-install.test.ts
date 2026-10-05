@@ -55,8 +55,11 @@ describe('buildRuntimeSpec', () => {
     expect(comp(spec, 'ollama')).toEqual({ componentName: 'ollama', enabled: true, values: { ollama: { models: { pull: ['qwen2.5:1.5b'], run: ['qwen2.5:1.5b'] } } } });
     expect(comp(spec, 'vllm')).toEqual({ componentName: 'vllm', enabled: false });
   });
-  it('keeps the route component off unless its chart is served', () => {
-    expect(comp(buildRuntimeSpec(form(), central, false), 'openshell-runtime-config')).toEqual({ componentName: 'openshell-runtime-config', enabled: false });
+  it('records the route, and enables its component only when the chart is served', () => {
+    expect(comp(buildRuntimeSpec(form(), central, false), 'openshell-runtime-config').enabled).toBe(false);
+    expect(comp(buildRuntimeSpec(form(), central, false), 'openshell-runtime-config').values.inference).toEqual({ model: 'qwen2.5:1.5b' });
+    expect(comp(buildRuntimeSpec(form({ route: 'none' }), central, true), 'openshell-runtime-config')).toEqual({ componentName: 'openshell-runtime-config', enabled: false });
+    expect(comp(buildRuntimeSpec(form(), central, true), 'openshell-runtime-config').enabled).toBe(true);
     expect(comp(buildRuntimeSpec(form(), central, true), 'openshell-runtime-config').values).toEqual({
       provider:  { name: 'ollama-local', type: 'openai', credentials: { OPENAI_API_KEY: 'empty' }, config: { OPENAI_BASE_URL: 'http://ollama.ollama.svc.cluster.local:11434/v1' } },
       inference: { model: 'qwen2.5:1.5b' },

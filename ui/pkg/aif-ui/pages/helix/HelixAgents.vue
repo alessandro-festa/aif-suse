@@ -14,6 +14,7 @@ import AgentDetails from '../../components/helix/agents/AgentDetails.vue';
 import AgentDeployments from '../../components/helix/agents/AgentDeployments.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
 import { listAll } from '../../services/helix/models';
+import { loadPlacement, deploymentRuntime, locationsLabel, type Placement } from '../../services/helix/placement';
 import {
   listAgents, deleteAgent, agentSummary, type HelixAgent,
 } from '../../services/helix/agents';
@@ -65,6 +66,31 @@ const deployPoll = useJobPolling<AgentDeployment[]>(
   list => list.some(d => !isSettledDeployment(d.status)),
 );
 const deployments = computed(() => deployPoll.data.value || []);
+
+// Where each agent runs and the model it really uses (LLM spans): a sandboxed
+// agent uses its runtime gateway's route, whatever its config says.
+const placement = ref<Placement | null>(null);
+async function loadPlacementInfo() {
+  if (!selected.value) return;
+  placement.value = await loadPlacement(vm.$store, selected.value, workspace.value).catch(() => null);
+}
+function runsOn(agent: string): string {
+  const names = new Set<string>();
+  for (const d of deploymentsOf(agent)) {
+    const r = placement.value && deploymentRuntime(d, placement.value.runtimes, placement.value.defaultExecutor);
+    if (r) names.add(r.central ? `${ r.clusterName } (central)` : r.clusterName);
+    else if (d.deployment_mode === 'subprocess') names.add('Helix API pod');
+  }
+
+  return [...names].join(', ') || '—';
+}
+const usedModel = (agent: string) => placement.value?.observed[agent]?.[0];
+const modelWhere = (model: string) => locationsLabel(placement.value?.locations[model]);
+const mismatch = (a: HelixAgent) => {
+  const used = usedModel(a.name);
+
+  return !!used && !agentSummary(a).models.includes(used.model);
+};
 
 function deploymentsOf(agent: string): AgentDeployment[] {
   return deployments.value.filter(d => d.agent === agent);
@@ -172,6 +198,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
   deployPoll.stop();
   deployPoll.data.value = null;
   void loadAgents();
+  void loadPlacementInfo();
   if (selected.value) deployPoll.start();
 }, { immediate: true });
 </script>
@@ -200,7 +227,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               class="btn role-secondary"
               type="button"
               :disabled="loading"
-              @click="loadAgents(); restartDeployPoll()"
+              @click="loadAgents(); loadPlacementInfo(); restartDeployPoll()"
             >
               <i :class="['icon', loading ? 'icon-spinner icon-spin' : 'icon-refresh']" /> Refresh
             </button>
@@ -243,7 +270,9 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               <th>Status</th>
               <th>Harness</th>
               <th>Tools</th>
-              <th>Model</th>
+              <th>Configured model</th>
+              <th>Really used</th>
+              <th>Runs on</th>
               <th>Deployments</th>
               <th>Created</th>
               <th />
@@ -280,6 +309,24 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               <td class="mono">
                 {{ agentSummary(a).models.join(', ') || '—' }}
               </td>
+              <td class="mono">
+                <template v-if="usedModel(a.name)">
+                  {{ usedModel(a.name)!.model }}
+                  <i
+                    v-if="mismatch(a)"
+                    title="Differs from the configured model: in a sandbox the agent uses its runtime gateway's inference route (or a router picked another model)."
+                    class="icon icon-info text-warning"
+                  />
+                  <div class="text-muted small">
+                    on {{ modelWhere(usedModel(a.name)!.model) }}
+                  </div>
+                </template>
+                <span
+                  v-else
+                  class="text-muted"
+                >no traces</span>
+              </td>
+              <td>{{ runsOn(a.name) }}</td>
               <td>
                 {{ deploymentsOf(a.name).filter(d => d.status === 'running').length }} running
                 <span class="text-muted">/ {{ deploymentsOf(a.name).length }}</span>

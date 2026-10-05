@@ -103,6 +103,20 @@ onMounted(async() => {
   executors.value = parsed.executors;
   defaultExecutor.value = parsed.agents.dockerExecutor || '';
 });
+/** Where a deployment runs: its executor, else the gateway its endpoint is under, else the docker default. */
+function runsOnLabel(d: AgentDeployment): string {
+  if (d.deployment_mode === 'subprocess') return 'Helix API pod';
+  let host = '';
+  try {
+    host = new URL(d.endpoints?.[0]?.url || '').hostname;
+  } catch {}
+  const e = (d.executor && executors.value.find(x => x.name === d.executor)) ||
+    executors.value.find(x => x.serviceDomain && host.endsWith(`.${ x.serviceDomain }`)) ||
+    (host.endsWith('.openshell.localhost') ? executors.value.find(x => !x.serviceDomain) : undefined) ||
+    (d.deployment_mode === 'docker' ? executors.value.find(x => x.name === defaultExecutor.value) : undefined);
+
+  return e ? executorLabel(e) : (d.executor || '—');
+}
 function executorLabel(e: OpenShellExecutor): string {
   return e.serviceDomain ? `${ e.name } (runtime ${ e.serviceDomain.replace(/\.openshell\.localhost$/, '') })` : `${ e.name } (central)`;
 }
@@ -224,7 +238,7 @@ async function deploy() {
             {{ d.name }}
           </td>
           <td>{{ d.deployment_mode || '—' }}</td>
-          <td>{{ d.executor || (d.deployment_mode === 'docker' && defaultExecutor ? `${ defaultExecutor } (default)` : '—') }}</td>
+          <td>{{ runsOnLabel(d) }}</td>
           <td>
             <BadgeState
               :color="statusColor(d.status)"

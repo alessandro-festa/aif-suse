@@ -11,9 +11,13 @@ import { PRODUCT, PAGE_TYPES } from '../../config/suseai';
 import { listAIWorkloads } from '../../utils/operator-api';
 import { getAllClusters } from '../../services/rancher-apps';
 import { listAll } from '../../services/helix/models';
-import { listDeployments } from '../../services/helix/agent-deployments';
+import { listDeployments, type AgentDeployment } from '../../services/helix/agent-deployments';
+import { listAgents, type HelixAgent } from '../../services/helix/agents';
+import { fetchModelLocations, fetchObservedModels, type ModelLocation, type ObservedModel } from '../../services/helix/placement';
+import RuntimeDetail from '../../components/helix/runtimes/RuntimeDetail.vue';
+import type { AIWorkload } from '../../types/aiworkload-types';
 import {
-  buildRuntimes, fetchHelixConfig, parseHelixConfig, runtimeState, runtimeStateColor, type Runtime, type HelixAgentDefaults,
+  buildRuntimes, fetchHelixConfig, parseHelixConfig, runtimeState, runtimeStateColor, fetchNodeAddresses, type Runtime, type HelixAgentDefaults,
 } from '../../services/helix/runtimes';
 import type { HelixInstance } from '../../services/helix/helix-client';
 import { useHelixInstance } from '../../composables/useHelixInstance';
@@ -29,6 +33,12 @@ const loading  = ref(false);
 const error    = ref('');
 const runtimes = ref<Runtime[]>([]);
 const agents   = ref<HelixAgentDefaults>({});
+const workloadList = ref<AIWorkload[]>([]);
+const deploymentList = ref<AgentDeployment[]>([]);
+const agentList = ref<HelixAgent[]>([]);
+const observed  = ref<Record<string, ObservedModel[]>>({});
+const locations = ref<Record<string, ModelLocation[]>>({});
+const openCluster = ref('');
 
 async function load(inst: HelixInstance | null, ws: string) {
   if (!inst) return;
@@ -43,9 +53,21 @@ async function load(inst: HelixInstance | null, ws: string) {
     ]);
     const parsed = parseHelixConfig(cfg);
     agents.value = parsed.agents;
+    workloadList.value = wl.items || [];
+    deploymentList.value = deployments as AgentDeployment[];
     runtimes.value = buildRuntimes({
       workloads: wl.items || [], clusters, executors: parsed.executors, deployments, helixClusterId: inst.clusterId,
     });
+    // Placement details for the panels: which cluster serves each model, what each agent really used.
+    const nodeAddresses = Object.fromEntries(await Promise.all(clusters.map(async c => [c.id, await fetchNodeAddresses(vm.$store, c.id).catch(() => [])] as const)));
+    const [locs, obs, ags] = await Promise.all([
+      fetchModelLocations(inst, ws, inst.clusterId, clusters, nodeAddresses).catch(() => ({})),
+      fetchObservedModels(inst, ws).catch(() => ({})),
+      listAll(p => listAgents(inst, ws, p)).catch(() => []),
+    ]);
+    locations.value = locs;
+    observed.value = obs;
+    agentList.value = ags;
   } catch (e: any) {
     error.value = e?.message || String(e);
   } finally {
@@ -129,11 +151,19 @@ function gatewayLabel(r: Runtime): string {
             </tr>
           </thead>
           <tbody>
-            <tr
+            <template
               v-for="r in runtimes"
               :key="r.clusterId"
             >
+            <tr
+              :class="{ clickable: !!r.workloadName, open: openCluster === r.clusterId }"
+              @click="r.workloadName && (openCluster = openCluster === r.clusterId ? '' : r.clusterId)"
+            >
               <td>
+                <i
+                  v-if="r.workloadName"
+                  :class="['icon', openCluster === r.clusterId ? 'icon-chevron-down' : 'icon-chevron-right']"
+                />
                 <strong>{{ r.clusterName }}</strong>
                 <span
                   v-if="r.central"
@@ -186,11 +216,30 @@ function gatewayLabel(r: Runtime): string {
                 <router-link
                   v-else-if="runtimeState(r) === 'Not connected'"
                   :to="addRoute(r)"
+                  @click.stop
                 >
                   Connect to Helix
                 </router-link>
               </td>
             </tr>
+            <tr
+              v-if="openCluster === r.clusterId"
+              class="detail-row"
+            >
+              <td colspan="7">
+                <RuntimeDetail
+                  :runtime="r"
+                  :runtimes="runtimes"
+                  :workloads="workloadList"
+                  :deployments="deploymentList"
+                  :agents="agentList"
+                  :observed="observed"
+                  :locations="locations"
+                  :default-executor="agents.dockerExecutor || ''"
+                />
+              </td>
+            </tr>
+            </template>
           </tbody>
         </table>
         <p class="text-muted small mt-10">
@@ -212,4 +261,7 @@ function gatewayLabel(r: Runtime): string {
 .runtimes td { vertical-align: top; }
 .small { font-size: 0.85em; }
 .row-actions { white-space: nowrap; }
+.clickable { cursor: pointer; }
+.open td { border-bottom: none; }
+.detail-row td { padding-top: 0; }
 </style>

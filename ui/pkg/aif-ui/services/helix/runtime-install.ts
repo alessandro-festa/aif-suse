@@ -125,10 +125,12 @@ function engineValues(f: RuntimeForm): ComponentValueOverride[] {
  */
 export function buildRuntimeSpec(f: RuntimeForm, central: CentralHelix, routeConfigAvailable: boolean): AIWorkloadSpec {
   const target = routeTarget(f, central);
-  const config: ComponentValueOverride = routeConfigAvailable && target
+  // The route is recorded even when the component stays off (chart not served,
+  // route applied by hand), so the UI can show what the runtime is meant to use.
+  const config: ComponentValueOverride = target
     ? {
       componentName: RUNTIME_CONFIG_COMPONENT,
-      enabled:       true,
+      enabled:       routeConfigAvailable,
       values:        { provider: { name: target.provider, type: 'openai', credentials: { OPENAI_API_KEY: 'empty' }, config: { OPENAI_BASE_URL: target.baseUrl } }, inference: { model: target.model } },
     }
     : { componentName: RUNTIME_CONFIG_COMPONENT, enabled: false };

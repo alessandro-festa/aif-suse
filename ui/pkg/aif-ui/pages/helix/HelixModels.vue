@@ -13,6 +13,7 @@ import {
 } from '../../services/helix/models';
 import { listAIWorkloads } from '../../utils/operator-api';
 import { fetchNodeAddresses } from '../../services/helix/runtimes';
+import { loadPlacement, providerWhere, locationsLabel, type Placement } from '../../services/helix/placement';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -35,6 +36,14 @@ const providerPoll = useJobPolling<HelixProvider[]>(
   list => list.some(p => !SETTLED.includes(p.status || 'UNKNOWN')),
 );
 const providers = computed(() => providerPoll.data.value || []);
+
+// Where each provider, model and router runs (central or a runtime cluster).
+const placement = ref<Placement | null>(null);
+watch([selected, workspace], async([inst, ws]) => {
+  placement.value = inst ? await loadPlacement(vm.$store, inst as any, ws as string).catch(() => null) : null;
+}, { immediate: true });
+const whereProvider = (p: HelixProvider) => (placement.value ? providerWhere(p.host_url || '', placement.value) : '…');
+const whereModel = (workspaceName: string, name: string) => (placement.value ? locationsLabel(placement.value.locations[`${ workspaceName }/${ name }`]) : '…');
 
 function statusColor(status: string | undefined): string {
   switch (status) {
@@ -364,6 +373,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                 <th>Name</th>
                 <th>Status</th>
                 <th>Host URL</th>
+                <th>Runs on</th>
                 <th>Models</th>
                 <th>API key secret</th>
                 <th />
@@ -392,6 +402,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                 <td class="mono">
                   {{ p.host_url }}
                 </td>
+                <td>{{ whereProvider(p) }}</td>
                 <td>
                   <template v-if="p.enabled_models?.length">
                     {{ p.enabled_models.join(', ') }}
@@ -456,6 +467,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                   <th>Name</th>
                   <th>Served as</th>
                   <th>Providers</th>
+                  <th>Runs on</th>
                   <th>Format</th>
                   <th />
                 </tr>
@@ -472,6 +484,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                     {{ m.api_endpoint?.model_id || m.base_model || '—' }}
                   </td>
                   <td>{{ (m.model_providers || []).join(', ') || '—' }}</td>
+                  <td>{{ whereModel(m.workspace, m.name) }}</td>
                   <td>{{ m.backend_format || '—' }}</td>
                   <td class="col-actions">
                     <button
@@ -537,6 +550,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                 <th>Name</th>
                 <th>Default model</th>
                 <th>Origin</th>
+                <th>Runs on</th>
                 <th>Guardrails</th>
               </tr>
             </thead>
@@ -552,6 +566,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                   {{ v.default_model_entity || '—' }}
                 </td>
                 <td>{{ v.autoprovisioned ? 'Automatic' : 'Manual' }}</td>
+                <td>{{ whereModel(v.workspace, v.name) }}</td>
                 <td>{{ v.guardrail_config_ids?.length || 0 }}</td>
               </tr>
             </tbody>

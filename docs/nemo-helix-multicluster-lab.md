@@ -256,7 +256,7 @@ Observability. An unknown executor, or an executor with `subprocess`, is a 400.
 
 ## 9. The UI (Agentic Platform menu)
 
-Build `helix.36` or later and load it with Developer Load
+Build `helix.37` or later and load it with Developer Load
 (`http://127.0.0.1:4500/aif-ui-<version>/aif-ui-<version>.umd.min.js`).
 
 | Page | What it does | Code |
@@ -264,8 +264,20 @@ Build `helix.36` or later and load it with Developer Load
 | **Runtimes** (next to Overview) | One row per cluster: state (Ready, Not connected, Installing, Failed, No runtime), gateway address and service domain, engine, the Helix executor that reaches it, agent count. Warns about the lab auth exception. | `pages/helix/HelixRuntimes.vue`, `services/helix/runtimes.ts` |
 | **Add runtime** (from Runtimes) | Guided form: cluster (Agent Sandbox check, GPU facts), engine (Ollama CPU / vLLM GPU / none, defaulted from GPUs), model for agents (`inference.local`: the runtime's engine, a central model or router, or later), exposure (node addresses, NodePort, central Helix URL), auth (mTLS; lab exception with warning). Review shows the runtime workload, the new executor and the manual steps with their commands. Submit creates the runtime, waits for the gateway, then connects central Helix (full-spec update). `?connect=<workload>` only connects an existing runtime. | `pages/helix/HelixRuntimeAdd.vue`, `services/helix/runtime-install.ts` |
 | **Routing** (Models & Evaluation) | Switchyard routers: create (two models from any cluster, share of requests), delete, and test (N requests, which model answered each). | `pages/helix/HelixRouting.vue`, `services/helix/routing.ts` |
-| Agents → Deploy | **Run on**: platform default or any OpenShell executor (central or a runtime); the table shows where each deployment runs. | `components/helix/agents/AgentDeployments.vue` |
+| Runtimes → click a row | Detail panel: how Helix reaches the gateway (endpoint, domain, executor, client certificate, auth), the model its agents use (`inference.local` route recorded on the runtime, and where that model runs), the agents running there (configured model vs models really used, from traces), the Helix models served from that cluster. | `components/helix/runtimes/RuntimeDetail.vue`, `services/helix/placement.ts` |
+| Agents | Columns **Configured model**, **Really used** (latest model in the agent's LLM spans, where it ran, a warning when it differs from the config) and **Runs on** (cluster of each deployment). | `pages/helix/HelixAgents.vue` |
+| Agents → Deploy | **Run on**: platform default or any OpenShell executor (central or a runtime); the table shows the runtime each deployment runs on. | `components/helix/agents/AgentDeployments.vue` |
+| Models | **Runs on** for providers, models and routers (a router spans its models' clusters). | `pages/helix/HelixModels.vue` |
 | Models → Add provider | Engines on every cluster. A remote engine behind a NodePort gets `http://<node>:<nodePort>`; one behind a ClusterIP Service shows the `kubectl expose` command. | `pages/helix/HelixModels.vue`, `services/helix/models.ts` |
+
+How "where" is decided (`services/helix/placement.ts`): a model runs where its
+provider's endpoint is (an in-cluster Service is the Helix cluster; an IP belongs
+to the cluster whose node has it); a deployment runs on the runtime of its
+executor, else of its endpoint's domain; the model an agent really used is what
+its LLM spans report, because a sandboxed agent uses the gateway's route and not
+its config. A runtime's route is the one recorded in its
+`openshell-runtime-config` component values (kept even when the component is
+disabled and the route is applied by hand); the browser cannot ask a gateway.
 
 What the UI cannot do yet, and the form lists as manual steps: install Agent
 Sandbox, load the lab images, patch the core controller (patch 0005 not
