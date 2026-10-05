@@ -133,6 +133,22 @@ func (r *AIWorkloadReconciler) reconcileBlueprintStatus(ctx context.Context, w *
 		return ctrl.Result{}, err
 	}
 
+	// Operator-issued TLS must be on every target before any chart installs: a
+	// chart that bootstraps its own PKI when the Secrets are missing would
+	// otherwise mint a CA nobody outside the cluster trusts.
+	tlsReady, err := r.ensureGeneratedTLS(ctx, w, enabledComponents)
+	if err != nil {
+		msg := fmt.Sprintf("Generated TLS could not be reconciled: %v", truncateForCondition(err.Error()))
+		setCondition(&w.Status.Conditions, conditionTypeReady, metav1.ConditionFalse, "GeneratedTLSFailed", msg, w.Generation)
+		w.Status.Phase = guardPhaseTransition(aiplatformv1alpha1.AIWorkloadPhaseFailed, w.Status.Phase, w.CreationTimestamp.Time)
+		return ctrl.Result{}, err
+	}
+	if !tlsReady {
+		setCondition(&w.Status.Conditions, conditionTypeReady, metav1.ConditionFalse, "WaitingForGeneratedTLS",
+			"Waiting for the generated TLS certificates to reach the target clusters.", w.Generation)
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	}
+
 	expectedDigests := map[string]string{}
 	for _, c := range enabledComponents {
 		var digest string

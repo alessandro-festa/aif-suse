@@ -120,6 +120,53 @@ type BlueprintComponent struct {
 	// +listType=map
 	// +listMapKey=name
 	GeneratedSecrets []GeneratedSecret `json:"generatedSecrets,omitempty"`
+	// GeneratedTLS makes the operator issue an mTLS PKI for the component: a CA,
+	// a server certificate and client certificates, created before the chart is
+	// installed. Used when a client outside the target cluster (e.g. a central
+	// NeMo Helix) must trust and authenticate to a service on it.
+	// +optional
+	GeneratedTLS *GeneratedTLS `json:"generatedTLS,omitempty"`
+}
+
+// GeneratedTLS describes an operator-issued mTLS PKI. Every Secret it creates
+// is kubernetes.io/tls with tls.crt, tls.key and ca.crt. The CA is generated
+// once per AIWorkload and never rotated; the server certificate is reissued
+// when its SANs change.
+type GeneratedTLS struct {
+	// ServerSecretName is the server certificate Secret, created in the
+	// component's namespace on every target cluster.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	ServerSecretName string `json:"serverSecretName"`
+	// ClientSecretName is a client certificate Secret created next to the
+	// server Secret, for clients on the target cluster.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	// +optional
+	ClientSecretName string `json:"clientSecretName,omitempty"`
+	// ExternalClientSecretName names a separate client certificate Secret
+	// created on the management cluster in the AIWorkload's namespace, for a
+	// client outside the target clusters. The Secret is called
+	// "<workload>-<externalClientSecretName>" and is deleted with the AIWorkload.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	// +optional
+	ExternalClientSecretName string `json:"externalClientSecretName,omitempty"`
+	// CommonName of the server certificate. Defaults to the first DNS SAN.
+	// +optional
+	CommonName string `json:"commonName,omitempty"`
+	// DNSNames are fixed DNS SANs of the server certificate.
+	// +optional
+	DNSNames []string `json:"dnsNames,omitempty"`
+	// IPAddresses are fixed IP SANs of the server certificate.
+	// +optional
+	IPAddresses []string `json:"ipAddresses,omitempty"`
+	// SANValuePaths are dot-separated paths into the component's resolved Helm
+	// values whose string or string-list values become extra SANs: IP literals
+	// as IP SANs, anything else as DNS SANs. Lets per-install addresses (set
+	// through componentValues) reach the certificate.
+	// +optional
+	SANValuePaths []string `json:"sanValuePaths,omitempty"`
 }
 
 // EnabledFor reports whether the component is deployed given an AIWorkload's

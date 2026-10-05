@@ -55,6 +55,10 @@ type BundleClient interface {
 	// keys). It emits a separate Bundle, `ai-gensecrets-...`, carrying the
 	// same owner labels.
 	ApplySecretBundle(ctx context.Context, secrets []*corev1.Secret) error
+	// ApplyTLSSecretBundle is ApplySecretBundle for operator-issued TLS
+	// Secrets, in its own `ai-gentls-...` Bundle so it never replaces the
+	// generated-secret Bundle of the same namespace.
+	ApplyTLSSecretBundle(ctx context.Context, secrets []*corev1.Secret) error
 }
 
 // BundleClientOptions configures a bundleClient instance.
@@ -133,6 +137,10 @@ func (b *bundleClient) ApplySecretBundle(ctx context.Context, secrets []*corev1.
 	return b.applySecretsBundle(ctx, "ApplySecretBundle", "ai-gensecrets", secrets, false)
 }
 
+func (b *bundleClient) ApplyTLSSecretBundle(ctx context.Context, secrets []*corev1.Secret) error {
+	return b.applySecretsBundle(ctx, "ApplyTLSSecretBundle", TLSSecretBundlePrefix, secrets, false)
+}
+
 func (b *bundleClient) applySecretsBundle(ctx context.Context, op, prefix string, secrets []*corev1.Secret, saMerge bool) error {
 	if len(secrets) == 0 {
 		return nil
@@ -181,6 +189,10 @@ func (b *bundleClient) applySecretsBundle(ctx context.Context, op, prefix string
 		out := sec.DeepCopy()
 		out.APIVersion = "v1"
 		out.Kind = "Secret"
+		// Fleet installs the Bundle as a Helm release, and Helm stamps
+		// managed-by=Helm on everything it owns. Any other value would show as
+		// drift and keep the Bundle "Modified" (never Ready).
+		delete(out.Labels, "app.kubernetes.io/managed-by")
 		secYAML, err := yaml.Marshal(out)
 		if err != nil {
 			return fmt.Errorf("marshal secret %s/%s: %w", out.Namespace, out.Name, err)
@@ -301,6 +313,16 @@ func pullSecretReleaseName(name string) string {
 // that share a long prefix don't collide on the same truncated name.
 func pullSecretBundleName(owner, clusterID, namespace string) string {
 	return secretsBundleName("ai-pullsecrets", owner, clusterID, namespace)
+}
+
+// TLSSecretBundlePrefix prefixes the Bundles that carry operator-issued TLS
+// Secrets to a downstream cluster.
+const TLSSecretBundlePrefix = "ai-gentls"
+
+// TLSSecretBundleName is the name ApplyTLSSecretBundle gives the Bundle for
+// (owner, cluster, namespace), so callers can watch its readiness.
+func TLSSecretBundleName(owner, clusterID, namespace string) string {
+	return secretsBundleName(TLSSecretBundlePrefix, owner, clusterID, namespace)
 }
 
 func secretsBundleName(prefix, owner, clusterID, namespace string) string {

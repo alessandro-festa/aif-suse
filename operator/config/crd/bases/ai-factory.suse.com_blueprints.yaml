@@ -115,6 +115,63 @@ spec:
                       x-kubernetes-list-map-keys:
                       - name
                       x-kubernetes-list-type: map
+                    generatedTLS:
+                      description: |-
+                        GeneratedTLS makes the operator issue an mTLS PKI for the component: a CA,
+                        a server certificate and client certificates, created before the chart is
+                        installed. Used when a client outside the target cluster (e.g. a central
+                        NeMo Helix) must trust and authenticate to a service on it.
+                      properties:
+                        clientSecretName:
+                          description: |-
+                            ClientSecretName is a client certificate Secret created next to the
+                            server Secret, for clients on the target cluster.
+                          maxLength: 253
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        commonName:
+                          description: CommonName of the server certificate. Defaults
+                            to the first DNS SAN.
+                          type: string
+                        dnsNames:
+                          description: DNSNames are fixed DNS SANs of the server certificate.
+                          items:
+                            type: string
+                          type: array
+                        externalClientSecretName:
+                          description: |-
+                            ExternalClientSecretName names a separate client certificate Secret
+                            created on the management cluster in the AIWorkload's namespace, for a
+                            client outside the target clusters. The Secret is called
+                            "<workload>-<externalClientSecretName>" and is deleted with the AIWorkload.
+                          maxLength: 253
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                        ipAddresses:
+                          description: IPAddresses are fixed IP SANs of the server
+                            certificate.
+                          items:
+                            type: string
+                          type: array
+                        sanValuePaths:
+                          description: |-
+                            SANValuePaths are dot-separated paths into the component's resolved Helm
+                            values whose string or string-list values become extra SANs: IP literals
+                            as IP SANs, anything else as DNS SANs. Lets per-install addresses (set
+                            through componentValues) reach the certificate.
+                          items:
+                            type: string
+                          type: array
+                        serverSecretName:
+                          description: |-
+                            ServerSecretName is the server certificate Secret, created in the
+                            component's namespace on every target cluster.
+                          maxLength: 253
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                          type: string
+                      required:
+                      - serverSecretName
+                      type: object
                     releaseName:
                       description: |-
                         ReleaseName optionally pins this component's Helm release name.

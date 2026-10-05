@@ -507,3 +507,54 @@ func TestBundleClient_ApplySecretBundle_NoSAMerge(t *testing.T) {
 		}
 	}
 }
+
+// Fleet installs a Bundle as a Helm release and Helm sets managed-by=Helm, so a
+// shipped Secret must not carry another managed-by value (the Bundle would stay
+// Modified, never Ready). The TLS bundle has its own name.
+func TestBundleClient_ApplyTLSSecretBundle_DropsManagedByLabel(t *testing.T) {
+	scheme := newBundleTestScheme(t)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	bc := cluster.NewBundleClient(c, scheme, cluster.BundleClientOptions{
+		ClusterID:      "c-abc123",
+		FleetWorkspace: "fleet-default",
+		OwnerName:      "wl-x",
+		OwnerNamespace: "default",
+		Namespace:      "openshell",
+	})
+	sec := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "openshell-server-tls", Namespace: "openshell",
+			Labels: map[string]string{"app.kubernetes.io/managed-by": "aif-operator", "keep": "me"}},
+		Type: corev1.SecretTypeTLS,
+		Data: map[string][]byte{"tls.crt": []byte("c")},
+	}
+	if err := bc.ApplyTLSSecretBundle(context.Background(), []*corev1.Secret{sec}); err != nil {
+		t.Fatalf("ApplyTLSSecretBundle: %v", err)
+	}
+	if sec.Labels["app.kubernetes.io/managed-by"] != "aif-operator" {
+		t.Errorf("caller's Secret must not be mutated")
+	}
+	var bundle unstructured.Unstructured
+	bundle.SetGroupVersionKind(bundleGVK)
+	name := cluster.TLSSecretBundleName("wl-x", "c-abc123", "openshell")
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "fleet-default", Name: name}, &bundle); err != nil {
+		t.Fatalf("get bundle %s: %v", name, err)
+	}
+	resources, _, _ := unstructured.NestedSlice(bundle.Object, "spec", "resources")
+	found := false
+	for _, r := range resources {
+		content, _ := r.(map[string]any)["content"].(string)
+		if !strings.Contains(content, "kind: Secret") {
+			continue
+		}
+		found = true
+		if strings.Contains(content, "managed-by") {
+			t.Errorf("shipped Secret still carries managed-by:\n%s", content)
+		}
+		if !strings.Contains(content, "keep: me") {
+			t.Errorf("other labels must be kept:\n%s", content)
+		}
+	}
+	if !found {
+		t.Fatalf("no Secret in bundle resources")
+	}
+}

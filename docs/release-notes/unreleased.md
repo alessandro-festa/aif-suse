@@ -76,6 +76,15 @@ Blueprint components gained three generic fields:
   upgrades and reinstalls.
 - `vendor: none` turns off credential injection for a component.
 
+Blueprint components gained `generatedTLS`: the operator issues a CA, a server
+certificate (fixed SANs plus addresses read from the component's values) and
+client certificates before the chart installs. The server and in-cluster client
+Secrets go to every target cluster; an external client certificate stays on the
+management cluster as `<workload>-<externalClientSecretName>`. Charts are held
+back until the certificates reach every downstream cluster. Secrets shipped to
+downstream clusters no longer carry `app.kubernetes.io/managed-by`, which kept
+their Fleet Bundles in the Modified state.
+
 A Blueprint component with `vendor: nvidia` keeps its NGC pull secrets even when
 its chart comes from a custom repository. Other custom-repository components
 still get no operator-managed pull secrets.

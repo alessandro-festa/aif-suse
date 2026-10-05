@@ -76,6 +76,7 @@ Rancher UI (aif-ui extension, Vue 3)
 | `internal/controller/aiworkload/bundle_resync_test.go`, `keys_test.go`, `generated_secrets_test.go`, `blueprint_component_values_test.go` | Tests for the above |
 | `internal/api/aiworkload.go` | REST validator honours `defaultEnabled` |
 | `internal/cluster/bundle_client.go` | Bundle client support for the generated-secret bundles |
+| `internal/controller/aiworkload/generated_tls.go` | `generatedTLS`: per-workload CA (master Secret `aif-tls-<workload>`), server and client certificates, delivery Bundles `ai-gentls-…`, readiness gate before the charts |
 | `internal/controller/aiworkload/blueprint.go` (`injectorForComponent`) | A `vendor: nvidia` component keeps the NVIDIA injector (`ngc-api`, `ngc-secret`) on a custom repo |
 | `internal/controller/settings/bundled_blueprints_test.go` | Bundled Blueprints may only use Settings-managed repos, plus the documented custom repos `nemo-helix-nightly` and `openshell` |
 
