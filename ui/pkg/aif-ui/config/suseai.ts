@@ -60,7 +60,9 @@ export const PAGE_TYPES = {
   BLUEPRINTS:   'blueprints',
   WORKLOADS:    'workloads',
   HELIX_OVERVIEW: 'helix-overview',
+  HELIX_RUNTIMES: 'helix-runtimes',
   HELIX_MODELS:   'helix-models',
+  HELIX_ROUTING:  'helix-routing',
   HELIX_PLAYGROUND: 'helix-playground',
   HELIX_DATA_DESIGNER: 'helix-data-designer',
   HELIX_ANONYMIZER: 'helix-anonymizer',
@@ -130,6 +132,24 @@ export const VIRTUAL_TYPES: VirtualTypeConfig[] = [
     label: 'Overview',
     route: {
       name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_OVERVIEW }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_RUNTIMES,
+    label: 'Runtimes',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_RUNTIMES }`,
+      params: { product: PRODUCT, cluster: BLANK_CLUSTER },
+      meta:   { product: PRODUCT }
+    }
+  },
+  {
+    name:  PAGE_TYPES.HELIX_ROUTING,
+    label: 'Routing',
+    route: {
+      name:   `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_ROUTING }`,
       params: { product: PRODUCT, cluster: BLANK_CLUSTER },
       meta:   { product: PRODUCT }
     }
@@ -317,7 +337,9 @@ export const NAV_WEIGHTS: Record<string, number> = {
   [PAGE_TYPES.ABOUT]:      5,
   // Within the NeMo Helix group and its sub-groups
   [PAGE_TYPES.HELIX_OVERVIEW]:         100,
+  [PAGE_TYPES.HELIX_RUNTIMES]:         99,
   [PAGE_TYPES.HELIX_MODELS]:           8,
+  [PAGE_TYPES.HELIX_ROUTING]:          7.5,
   [PAGE_TYPES.HELIX_DEPLOYMENTS]:      7,
   [PAGE_TYPES.HELIX_PLAYGROUND]:       6,
   [PAGE_TYPES.HELIX_FINE_TUNING]:      5,
@@ -345,10 +367,10 @@ export const BASIC_TYPES = [PAGE_TYPES.OVERVIEW, PAGE_TYPES.APPS, PAGE_TYPES.BLU
 // group's unique id and `label` what the sidebar shows.
 export const NAV_GROUPS: { name: string; label: string; weight: number; types: string[] }[] = [
   {
-    name: 'NeMo Helix', label: 'Agentic Platform', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW]
+    name: 'NeMo Helix', label: 'Agentic Platform', weight: 25, types: [PAGE_TYPES.HELIX_OVERVIEW, PAGE_TYPES.HELIX_RUNTIMES]
   },
   {
-    name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_DEPLOYMENTS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_FINE_TUNING, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AUDITOR, PAGE_TYPES.HELIX_OBSERVABILITY]
+    name: 'NeMo Helix::helix-models', label: 'Models & Evaluation', weight: 90, types: [PAGE_TYPES.HELIX_MODELS, PAGE_TYPES.HELIX_ROUTING, PAGE_TYPES.HELIX_DEPLOYMENTS, PAGE_TYPES.HELIX_PLAYGROUND, PAGE_TYPES.HELIX_FINE_TUNING, PAGE_TYPES.HELIX_EVALUATIONS, PAGE_TYPES.HELIX_GUARDRAILS, PAGE_TYPES.HELIX_AUDITOR, PAGE_TYPES.HELIX_OBSERVABILITY]
   },
   {
     name: 'NeMo Helix::helix-data', label: 'Data', weight: 80, types: [PAGE_TYPES.HELIX_DATA_DESIGNER, PAGE_TYPES.HELIX_ANONYMIZER, PAGE_TYPES.HELIX_SAFE_SYNTHESIZER]

@@ -19,6 +19,7 @@ export interface AgentDeployment {
   environment?:     string | Record<string, unknown> | null;
   use_image_entrypoint?: boolean;
   spec_revision?:   string; // the agent fileset revision it staged (GitHub commit)
+  executor?:        string | null; // deployments-plugin executor it runs on (Helix patch 0006)
 }
 
 export interface DeploymentMode { mode: string; enabled: boolean; requires_image: boolean }
@@ -32,6 +33,7 @@ export interface CreateDeploymentRequest {
   image?:           string;
   use_image_entrypoint?: boolean;
   environment?:     string; // "workspace/name"
+  executor?:        string; // run on this executor, e.g. a runtime cluster's gateway (Helix patch 0006)
 }
 
 // The agents controller moves a deployment through pending, starting, running,

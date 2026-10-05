@@ -118,6 +118,25 @@ export default [
     meta:      { product: PRODUCT, category: 'helix' }
   },
   {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_RUNTIMES }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/runtimes`,
+    component: () => import('./pages/helix/HelixRuntimes.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    // Route only: reached from the Runtimes page (Add runtime / Connect to Helix).
+    name:      `c-cluster-${ PRODUCT }-helix-runtime-add`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/runtimes/add`,
+    component: () => import('./pages/helix/HelixRuntimeAdd.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
+    name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_ROUTING }`,
+    path:      `/c/:cluster/${ PRODUCT }/helix/routing`,
+    component: () => import('./pages/helix/HelixRouting.vue'),
+    meta:      { product: PRODUCT, category: 'helix' }
+  },
+  {
     name:      `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_MODELS }`,
     path:      `/c/:cluster/${ PRODUCT }/helix/models`,
     component: () => import('./pages/helix/HelixModels.vue'),

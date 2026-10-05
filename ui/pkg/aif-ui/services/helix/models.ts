@@ -51,6 +51,9 @@ export interface HelixVirtualModel {
   autoprovisioned?:      boolean;
   models?:               unknown[];
   guardrail_config_ids?: string[];
+  description?:          string;
+  request_middleware?:   { name: string; config_type?: string; config?: Record<string, any> }[];
+  created_at?:           string;
 }
 
 export interface ChatMessage {
@@ -262,16 +265,20 @@ const INFERENCE_COMPONENT = /ollama|vllm|litellm|llama|sglang|nim|tgi|text-gener
 export interface AifEndpoint {
   workloadName: string;
   component:    string;
+  clusterId:    string;
   namespace:    string;
   service:      string;
   port:         number;
-  // What Helix calls; providers take the base URL without /v1
+  // What Helix calls; providers take the base URL without /v1. Empty for an
+  // engine on another cluster that is not exposed yet (see exposeCommand).
   hostUrl:      string;
+  // For a remote engine behind a ClusterIP Service: how to expose it (lab).
+  exposeCommand?: string;
 }
 
 interface RawService {
   metadata?: { name?: string; namespace?: string; labels?: Record<string, string> };
-  spec?:     { ports?: { name?: string; port?: number }[] };
+  spec?:     { type?: string; ports?: { name?: string; port?: number; nodePort?: number }[] };
 }
 
 function pickPort(svc: RawService): number | undefined {
@@ -291,7 +298,13 @@ export function inferenceTargets(workloads: AIWorkload[], clusterId: string): { 
   return out;
 }
 
-export async function discoverAifEndpoints(store: Dispatchable, workloads: AIWorkload[], clusterId: string): Promise<AifEndpoint[]> {
+/**
+ * Inference endpoints of AIF workloads on `clusterId`. On Helix's own cluster
+ * Helix calls the in-cluster Service; for a remote cluster (`remote` set) it
+ * needs a NodePort on a node address, otherwise the endpoint carries the
+ * command that exposes it.
+ */
+export async function discoverAifEndpoints(store: Dispatchable, workloads: AIWorkload[], clusterId: string, remote?: { nodeAddress?: string }): Promise<AifEndpoint[]> {
   const targets = inferenceTargets(workloads, clusterId);
   if (!targets.length) return [];
   const releases = [...new Set(targets.map(t => t.release))];
@@ -308,13 +321,35 @@ export async function discoverAifEndpoints(store: Dispatchable, workloads: AIWor
       const namespace = svc.metadata?.namespace || '';
       // Headless and metrics Services carry the same instance label
       if (svc.metadata?.labels?.['app.kubernetes.io/instance'] !== t.release || !port || /headless|metrics/.test(name)) continue;
-      out.push({
-        workloadName: t.workloadName, component: t.component, namespace, service: name, port,
+      const nodePort = (svc.spec?.ports || []).find(p => p.port === port)?.nodePort;
+      const ep: AifEndpoint = {
+        workloadName: t.workloadName, component: t.component, clusterId, namespace, service: name, port,
         hostUrl: `http://${ name }.${ namespace }.svc.cluster.local:${ port }`,
-      });
+      };
+      if (remote) {
+        ep.hostUrl = svc.spec?.type === 'NodePort' && nodePort && remote.nodeAddress ? `http://${ remote.nodeAddress }:${ nodePort }` : '';
+        if (!ep.hostUrl) ep.exposeCommand = `kubectl --context <context of ${ clusterId }> -n ${ namespace } expose svc ${ name } --type=NodePort --name=${ name }-mc --port=${ port }`;
+      }
+      out.push(ep);
     }
   }
   return out;
+}
+
+/** Engines on every cluster that runs one: Helix's own first, then remote ones. */
+export async function discoverAllAifEndpoints(store: Dispatchable, workloads: AIWorkload[], helixClusterId: string, nodeAddress: (clusterId: string) => Promise<string | undefined>): Promise<AifEndpoint[]> {
+  const clusters = new Set<string>();
+  for (const w of workloads) {
+    for (const cs of w.status?.componentStatuses || []) {
+      if (INFERENCE_COMPONENT.test(cs.componentName)) clusters.add(cs.clusterId || 'local');
+    }
+  }
+  const ordered = [...clusters].sort((a, b) => Number(b === helixClusterId) - Number(a === helixClusterId) || a.localeCompare(b));
+  const all = await Promise.all(ordered.map(async c => (c === helixClusterId
+    ? discoverAifEndpoints(store, workloads, c)
+    : discoverAifEndpoints(store, workloads, c, { nodeAddress: await nodeAddress(c).catch(() => undefined) })).catch(() => [] as AifEndpoint[])));
+
+  return all.flat();
 }
 
 /** Model ids the endpoint serves, read through Rancher's service proxy. */

@@ -8,10 +8,11 @@ import HelixContextBar from '../../components/helix/HelixContextBar.vue';
 import { helixInstanceKey } from '../../services/helix/helix-client';
 import {
   listProviders, addProvider, providerProblem, deleteProvider, listModels, listVirtualModels, listAll,
-  discoverAifEndpoints, fetchServedModels, toEntityName,
+  discoverAllAifEndpoints, fetchServedModels, toEntityName,
   type HelixProvider, type HelixModel, type HelixVirtualModel, type AifEndpoint,
 } from '../../services/helix/models';
 import { listAIWorkloads } from '../../utils/operator-api';
+import { fetchNodeAddresses } from '../../services/helix/runtimes';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -67,7 +68,8 @@ const modelsError   = ref<string | null>(null);
 const saving        = ref(false);
 const actionError   = ref<string | null>(null);
 
-const endpointKey = (ep: AifEndpoint) => `${ ep.namespace }/${ ep.service }`;
+const endpointKey = (ep: AifEndpoint) => `${ ep.clusterId }/${ ep.namespace }/${ ep.service }`;
+const pickedEndpoint = computed(() => aifEndpoints.value.find(e => endpointKey(e) === aifSource.value));
 
 async function openForm() {
   showForm.value = true;
@@ -78,7 +80,8 @@ async function openForm() {
   enabledModels.value = [];
   try {
     const { items } = await listAIWorkloads();
-    aifEndpoints.value = await discoverAifEndpoints(vm.$store, items || [], selected.value!.clusterId);
+    // Engines on every cluster: Helix's own in-cluster, runtime clusters through a NodePort
+    aifEndpoints.value = await discoverAllAifEndpoints(vm.$store, items || [], selected.value!.clusterId, async c => (await fetchNodeAddresses(vm.$store, c))[0]);
   } catch {
     aifEndpoints.value = [];
   }
@@ -92,10 +95,10 @@ async function pickAifEndpoint(key: string) {
   const ep = aifEndpoints.value.find(e => endpointKey(e) === key);
   if (!ep) return;
   form.value.hostUrl = ep.hostUrl;
-  form.value.name = toEntityName(`aif-${ ep.service }`);
+  form.value.name = toEntityName(ep.clusterId === selected.value!.clusterId ? `aif-${ ep.service }` : `aif-${ ep.service }-${ ep.clusterId }`);
   form.value.description = `AIF workload ${ ep.workloadName } (${ ep.component })`;
   try {
-    servedModels.value = await fetchServedModels(selected.value!.clusterId, ep);
+    servedModels.value = await fetchServedModels(ep.clusterId, ep);
     enabledModels.value = [...servedModels.value];
   } catch (e: any) {
     modelsError.value = e?.message || 'Cannot list the served models';
@@ -246,9 +249,17 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                   :key="endpointKey(ep)"
                   :value="endpointKey(ep)"
                 >
-                  {{ ep.workloadName }}: {{ ep.component }} ({{ ep.service }}.{{ ep.namespace }}:{{ ep.port }})
+                  {{ ep.workloadName }}: {{ ep.component }} ({{ ep.service }}.{{ ep.namespace }}:{{ ep.port }}){{ ep.clusterId !== selected?.clusterId ? ` · cluster ${ ep.clusterId }` : '' }}
                 </option>
               </select>
+              <Banner
+                v-if="pickedEndpoint?.exposeCommand"
+                color="warning"
+              >
+                This engine runs on another cluster behind a ClusterIP Service, which Helix cannot reach. Expose it
+                (lab: a NodePort), then enter <code>http://&lt;node address&gt;:&lt;node port&gt;</code> as the Host URL:
+                <pre>{{ pickedEndpoint.exposeCommand }}</pre>
+              </Banner>
             </div>
             <div class="form-grid">
               <LabeledInput

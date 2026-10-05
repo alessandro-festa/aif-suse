@@ -2,7 +2,7 @@
 // An agent's deployments and the New deployment form: mode, image, an
 // environment (env vars and secrets such as a vendor harness's API key) and,
 // for a GitHub-backed agent, the commit each deployment staged.
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, getCurrentInstance } from 'vue';
 import { Banner }       from '@components/Banner';
 import { BadgeState }   from '@components/BadgeState';
 import { LabeledInput } from '@components/Form/LabeledInput';
@@ -12,6 +12,7 @@ import { requiredKeyEnvs, type HelixAgent } from '../../../services/helix/agents
 import { ethosFileset } from '../../../services/helix/agent-policies';
 import { getFileset, refreshFileset, filesetSource, type HelixFileset } from '../../../services/helix/system';
 import { createDeployment, type AgentDeployment, type DeploymentMode } from '../../../services/helix/agent-deployments';
+import { fetchHelixConfig, parseHelixConfig, type OpenShellExecutor } from '../../../services/helix/runtimes';
 import {
   listEnvironmentEntities, environmentVariables, entityRef, specPartLabel, type AgentEnvironment, type AgentEnvironmentSpec,
 } from '../../../services/helix/agent-environments';
@@ -89,8 +90,22 @@ function environmentLabel(d: AgentDeployment): string {
 
 // ── New deployment ──────────────────────────────────────────────────────────
 const form      = ref({
-  name: '', mode: '', image: '', entrypoint: false, environment: '',
+  name: '', mode: '', image: '', entrypoint: false, environment: '', executor: '',
 });
+
+// Where a docker-mode deployment runs: an OpenShell executor, central or a
+// runtime cluster's gateway (Helix patch 0006). Empty = the platform default.
+const vm = getCurrentInstance()!.proxy as any;
+const executors = ref<OpenShellExecutor[]>([]);
+const defaultExecutor = ref('');
+onMounted(async() => {
+  const parsed = parseHelixConfig(await fetchHelixConfig(vm.$store, props.inst).catch(() => ''));
+  executors.value = parsed.executors;
+  defaultExecutor.value = parsed.agents.dockerExecutor || '';
+});
+function executorLabel(e: OpenShellExecutor): string {
+  return e.serviceDomain ? `${ e.name } (runtime ${ e.serviceDomain.replace(/\.openshell\.localhost$/, '') })` : `${ e.name } (central)`;
+}
 const deploying = ref(false);
 
 const mode      = computed(() => props.modes.find(m => m.mode === form.value.mode));
@@ -113,6 +128,7 @@ watch(() => props.agent.name, () => {
     image:       prev?.image || '',
     entrypoint:  !!prev?.use_image_entrypoint,
     environment: typeof prev?.environment === 'string' ? prev.environment : '',
+    executor:    '',
   };
 }, { immediate: true });
 
@@ -128,6 +144,7 @@ async function deploy() {
       ...(form.value.name ? { name: toEntityName(form.value.name) } : {}),
       ...(image ? { image, use_image_entrypoint: form.value.entrypoint } : {}),
       ...(form.value.environment ? { environment: form.value.environment } : {}),
+      ...(form.value.mode === 'docker' && form.value.executor ? { executor: form.value.executor } : {}),
     });
     emit('deployed');
   } catch (e: any) {
@@ -187,6 +204,7 @@ async function deploy() {
         <tr>
           <th>Name</th>
           <th>Mode</th>
+          <th>Runs on</th>
           <th>Status</th>
           <th>Image</th>
           <th>Environment</th>
@@ -206,6 +224,7 @@ async function deploy() {
             {{ d.name }}
           </td>
           <td>{{ d.deployment_mode || '—' }}</td>
+          <td>{{ d.executor || (d.deployment_mode === 'docker' && defaultExecutor ? `${ defaultExecutor } (default)` : '—') }}</td>
           <td>
             <BadgeState
               :color="statusColor(d.status)"
@@ -277,6 +296,21 @@ async function deploy() {
             :value="m.mode"
           >
             {{ m.mode }}
+          </option>
+        </select>
+      </div>
+      <div v-if="form.mode === 'docker' && executors.length">
+        <label class="text-muted">Run on</label>
+        <select v-model="form.executor">
+          <option value="">
+            Platform default{{ defaultExecutor ? ` (${ defaultExecutor })` : '' }}
+          </option>
+          <option
+            v-for="e in executors"
+            :key="e.name"
+            :value="e.name"
+          >
+            {{ executorLabel(e) }}
           </option>
         </select>
       </div>

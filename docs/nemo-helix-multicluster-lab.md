@@ -254,7 +254,24 @@ in `openshell` on the runtime cluster, chat through
 `/deployments/<name>/-/v1/chat/completions`, and the trace in central
 Observability. An unknown executor, or an executor with `subprocess`, is a 400.
 
-## 9. Verified on 2026-10-05
+## 9. The UI (Agentic Platform menu)
+
+Build `helix.36` or later and load it with Developer Load
+(`http://127.0.0.1:4500/aif-ui-<version>/aif-ui-<version>.umd.min.js`).
+
+| Page | What it does | Code |
+|---|---|---|
+| **Runtimes** (next to Overview) | One row per cluster: state (Ready, Not connected, Installing, Failed, No runtime), gateway address and service domain, engine, the Helix executor that reaches it, agent count. Warns about the lab auth exception. | `pages/helix/HelixRuntimes.vue`, `services/helix/runtimes.ts` |
+| **Add runtime** (from Runtimes) | Guided form: cluster (Agent Sandbox check, GPU facts), engine (Ollama CPU / vLLM GPU / none, defaulted from GPUs), model for agents (`inference.local`: the runtime's engine, a central model or router, or later), exposure (node addresses, NodePort, central Helix URL), auth (mTLS; lab exception with warning). Review shows the runtime workload, the new executor and the manual steps with their commands. Submit creates the runtime, waits for the gateway, then connects central Helix (full-spec update). `?connect=<workload>` only connects an existing runtime. | `pages/helix/HelixRuntimeAdd.vue`, `services/helix/runtime-install.ts` |
+| **Routing** (Models & Evaluation) | Switchyard routers: create (two models from any cluster, share of requests), delete, and test (N requests, which model answered each). | `pages/helix/HelixRouting.vue`, `services/helix/routing.ts` |
+| Agents → Deploy | **Run on**: platform default or any OpenShell executor (central or a runtime); the table shows where each deployment runs. | `components/helix/agents/AgentDeployments.vue` |
+| Models → Add provider | Engines on every cluster. A remote engine behind a NodePort gets `http://<node>:<nodePort>`; one behind a ClusterIP Service shows the `kubectl expose` command. | `pages/helix/HelixModels.vue`, `services/helix/models.ts` |
+
+What the UI cannot do yet, and the form lists as manual steps: install Agent
+Sandbox, load the lab images, patch the core controller (patch 0005 not
+deployed), set the gateway route while the route chart is not served.
+
+## 10. Verified on 2026-10-05
 
 | Check | Result |
 |---|---|
@@ -268,7 +285,7 @@ Observability. An unknown executor, or an executor with `subprocess`, is a 400.
 
 Latency on CPU: 50 s to 3.5 min per agent answer (cold models, shared CPUs).
 
-## 10. Revert
+## 11. Revert
 
 1. Delete the agent deployments on runtimes, the agents `mc-*`, and the fileset `mc-ds1-trace-ethos`.
 2. Delete AIWorkloads `runtime-ds2`, `openshell-ds1`, `ollama/ollama-ds1`. Their Bundles, the operator

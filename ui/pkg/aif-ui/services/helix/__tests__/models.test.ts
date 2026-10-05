@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  listAll, toEntityName, streamChat, streamChatAt, replyError, buildProviderRequest, providerProblem, addProvider, inferenceTargets, discoverAifEndpoints, fetchServedModels,
+  listAll, toEntityName, streamChat, streamChatAt, replyError, buildProviderRequest, providerProblem, addProvider, inferenceTargets, discoverAifEndpoints, discoverAllAifEndpoints, fetchServedModels,
 } from '../models';
 import type { HelixInstance, HelixPage } from '../helix-client';
 import type { AIWorkload } from '../../../types/aiworkload-types';
@@ -134,7 +134,7 @@ describe('AIF endpoints', () => {
     };
     const eps = await discoverAifEndpoints(store, workloads, 'local');
     expect(eps).toEqual([{
-      workloadName: 'ollama-helix', component: 'ollama', namespace: 'ollama', service: 'ollama', port: 11434,
+      workloadName: 'ollama-helix', component: 'ollama', clusterId: 'local', namespace: 'ollama', service: 'ollama', port: 11434,
       hostUrl: 'http://ollama.ollama.svc.cluster.local:11434',
     }]);
     expect(decodeURIComponent(store.dispatch.mock.calls[0][1].url)).toContain('labelSelector=app.kubernetes.io/instance in (ollama)');
@@ -181,5 +181,36 @@ describe('add provider', () => {
     const [url, init] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
     expect(url).toMatch(/secrets\/v2\/workspaces\/default\/secrets\/aif-ollama-api-key$/);
     expect(init.method).toBe('DELETE');
+  });
+});
+
+describe('cross-cluster engine discovery', () => {
+  const svc = (type: string, nodePort?: number) => ({
+    metadata: { name: 'ollama', namespace: 'ollama', labels: { 'app.kubernetes.io/instance': 'ollama' } },
+    spec:     { type, ports: [{ name: 'http', port: 11434, ...(nodePort ? { nodePort } : {}) }] },
+  });
+  const workloads = [wl('ollama-central', [{ componentName: 'ollama', clusterId: 'local' }]), wl('ollama-ds1', [{ componentName: 'ollama', clusterId: 'c-plfs6' }])];
+
+  it('uses a NodePort on a node address for a remote engine', async() => {
+    const store = { dispatch: vi.fn().mockResolvedValue({ items: [svc('NodePort', 31434)] }) };
+    const eps = await discoverAifEndpoints(store, workloads, 'c-plfs6', { nodeAddress: '10.89.0.5' });
+    expect(eps[0]).toMatchObject({ clusterId: 'c-plfs6', hostUrl: 'http://10.89.0.5:31434' });
+    expect(eps[0].exposeCommand).toBeUndefined();
+  });
+
+  it('gives the expose command for a remote ClusterIP engine', async() => {
+    const store = { dispatch: vi.fn().mockResolvedValue({ items: [svc('ClusterIP')] }) };
+    const [ep] = await discoverAifEndpoints(store, workloads, 'c-plfs6', { nodeAddress: '10.89.0.5' });
+    expect(ep.hostUrl).toBe('');
+    expect(ep.exposeCommand).toBe('kubectl --context <context of c-plfs6> -n ollama expose svc ollama --type=NodePort --name=ollama-mc --port=11434');
+  });
+
+  it('lists Helix\'s own cluster first, in-cluster, then remote ones', async() => {
+    const store = { dispatch: vi.fn().mockImplementation((_action: string, { url }: any) => Promise.resolve({ items: [url.includes('c-plfs6') ? svc('NodePort', 31434) : svc('ClusterIP')] })) };
+    const eps = await discoverAllAifEndpoints(store, workloads, 'local', async() => '10.89.0.5');
+    expect(eps.map(e => [e.clusterId, e.hostUrl])).toEqual([
+      ['local', 'http://ollama.ollama.svc.cluster.local:11434'],
+      ['c-plfs6', 'http://10.89.0.5:31434'],
+    ]);
   });
 });

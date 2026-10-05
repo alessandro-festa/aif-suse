@@ -76,6 +76,8 @@ Rancher UI (aif-ui extension, Vue 3)
 | `internal/controller/aiworkload/bundle_resync_test.go`, `keys_test.go`, `generated_secrets_test.go`, `blueprint_component_values_test.go` | Tests for the above |
 | `internal/api/aiworkload.go` | REST validator honours `defaultEnabled` |
 | `internal/cluster/bundle_client.go` | Bundle client support for the generated-secret bundles |
+| `ui/pkg/aif-ui/services/helix/runtimes.ts`, `runtime-install.ts`, `routing.ts` (+ tests) | Multi-cluster: runtime rows from workloads + Helix config, Add-runtime builders (runtime spec, executor merge, manual steps), Switchyard routers |
+| `ui/pkg/aif-ui/pages/helix/HelixRuntimes.vue`, `HelixRuntimeAdd.vue`, `HelixRouting.vue` | Runtimes page, Add runtime form, Routing page ([lab runbook](nemo-helix-multicluster-lab.md#9-the-ui-agentic-platform-menu)) |
 | `internal/controller/aiworkload/generated_tls.go` | `generatedTLS`: per-workload CA (master Secret `aif-tls-<workload>`), server and client certificates, delivery Bundles `ai-gentls-…`, readiness gate before the charts |
 | `internal/controller/aiworkload/blueprint.go` (`injectorForComponent`) | A `vendor: nvidia` component keeps the NVIDIA injector (`ngc-api`, `ngc-secret`) on a custom repo |
 | `internal/controller/settings/bundled_blueprints_test.go` | Bundled Blueprints may only use Settings-managed repos, plus the documented custom repos `nemo-helix-nightly` and `openshell` |
