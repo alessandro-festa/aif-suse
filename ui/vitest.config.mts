@@ -18,7 +18,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include:     ['pkg/aif-ui/**/__tests__/**/*.test.ts'],
+    include:     ['pkg/aif-ui/**/__tests__/**/*.test.ts', 'pkg/token-factory/**/__tests__/**/*.test.ts'],
     // build-pkg temporarily links Rancher's own sources (and Jest tests) here.
     exclude:     [...configDefaults.exclude, '**/.shell/**'],
   },

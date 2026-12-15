@@ -10,6 +10,6 @@
       "@components/*": ["./node_modules/@rancher/shell/rancher-components/*"]
     }
   },
-  "include": ["pkg/aif-ui/**/*.ts", "tsconfig-check-shim.d.ts"],
+  "include": ["pkg/aif-ui/**/*.ts", "pkg/token-factory/**/*.ts", "tsconfig-check-shim.d.ts"],
   "exclude": ["node_modules", "pkg/aif-ui/node_modules"]
 }

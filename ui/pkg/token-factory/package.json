@@ -1,0 +1,21 @@
+{
+  "name": "token-factory",
+  "description": "SUSE Token Factory admin pages for Rancher (alpha, companion to SUSE AI Factory)",
+  "version": "0.1.0",
+  "private": false,
+  "license": "Apache-2.0",
+  "rancher": {
+    "annotations": {
+      "catalog.cattle.io/rancher-version": ">= 2.13.0-0",
+      "catalog.cattle.io/display-name": "SUSE Token Factory",
+      "catalog.cattle.io/ui-extensions-version": ">= 3.0.0 < 4.0.0"
+    }
+  },
+  "engines": { "node": ">=20.0.0" },
+  "devDependencies": {
+    "@vue/cli-plugin-babel": "~5.0.0",
+    "@vue/cli-plugin-typescript": "~5.0.0",
+    "@vue/cli-service": "~5.0.0"
+  },
+  "browserslist": ["> 1%", "last 2 versions", "not dead"]
+}

@@ -38,7 +38,7 @@
     "serve-pkgs": "./node_modules/@rancher/shell/scripts/serve-pkgs",
     "publish-pkgs": "./node_modules/@rancher/shell/scripts/extension/publish",
     "parse-tag-name": "./node_modules/@rancher/shell/scripts/extension/parse-tag-name",
-    "lint": "eslint pkg/aif-ui/",
+    "lint": "eslint pkg/aif-ui/ pkg/token-factory/",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.check.json"
   }

@@ -1,0 +1,22 @@
+/* Chart series, selected per theme (validated: light on #ffffff, dark on #1b1c21). */
+.tf-page {
+  --tf-input: #1c8a5a;
+  --tf-output: #2453ff;
+  --tf-magnitude: #1c8a5a;
+}
+body.theme-dark .tf-page {
+  --tf-input: #26a065;
+  --tf-output: #5b7cff;
+  --tf-magnitude: #26a065;
+}
+
+/* Plain tables and panels inside Token Factory pages, in Rancher's theme variables. */
+.tf-page table.sortable-table { border-collapse: collapse; border: 1px solid var(--border); border-radius: 6px; background: var(--box-bg); }
+.tf-page table.sortable-table th { text-align: left; font-weight: 400; font-size: 12px; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--sortable-table-header-bg, var(--box-bg)); white-space: nowrap; }
+.tf-page table.sortable-table th.num { text-align: right; }
+.tf-page table.sortable-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.tf-page table.sortable-table tr:last-child > td { border-bottom: 0; }
+.tf-page .box { border: 1px solid var(--border); border-radius: 6px; background: var(--box-bg); }
+
+body:not(.theme-dark) .tf-page .nvidia-logo--dark { display: none; }
+body.theme-dark .tf-page .nvidia-logo--light { display: none; }
