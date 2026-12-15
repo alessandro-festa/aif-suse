@@ -67,7 +67,13 @@ export interface Tenant {
   createdAt:       string;
   spend:           number;
   hasAccessCode:   boolean;
+  /** Offerings the tenant may call (LiteLLM team `models`); empty = all offerings. */
+  allowedModels:   string[];
+  /** Tenant rate card: per-offering price overrides, USD per 1M tokens (metadata.tf.rates). */
+  rates:           Record<string, Rate>;
 }
+
+export interface Rate { inputPerM: number; outputPerM: number }
 
 export interface TenantRow extends Tenant {
   window:     Totals;   // selected window
@@ -89,6 +95,8 @@ export interface ApiKey {
   lastActive: string | null;
   expires:    string | null;
   blocked:    boolean;
+  /** Showback in the selected window, at the tenant's rate card. */
+  windowSpend: number;
 }
 
 export interface Offering {
@@ -99,6 +107,11 @@ export interface Offering {
   outputPerM:  number;
   upstream:    string;
   apiBase:     string;
+  /** LiteLLM deployment id; needed to unpublish. */
+  modelId:     string;
+  /** Added at runtime (Publish); offerings from the Blueprint values cannot be removed here. */
+  dbModel:     boolean;
+  catalogRef:  string;
 }
 
 export interface FactoryUsage {
@@ -237,7 +250,42 @@ function toTenant(team: any): Tenant {
     createdAt:       team.created_at || '',
     spend:           Number(team.spend) || 0,
     hasAccessCode:   !!tf.accessCodeSha256,
+    allowedModels:   Array.isArray(team.models) ? team.models.filter((m: unknown) => typeof m === 'string' && m !== 'all-proxy-models') : [],
+    rates:           normRates(tf.rates),
   };
+}
+
+function normRates(v: unknown): Record<string, Rate> {
+  const out: Record<string, Rate> = {};
+
+  if (v && typeof v === 'object') {
+    for (const [k, r] of Object.entries<any>(v)) {
+      const i = Number(r?.inputPerM), o = Number(r?.outputPerM);
+
+      if (Number.isFinite(i) && Number.isFinite(o) && i >= 0 && o >= 0) out[k] = { inputPerM: i, outputPerM: o };
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Sets which offerings a tenant may call and its rate card. `allowed` null or empty = all
+ * offerings. Rates are showback prices; LiteLLM keeps metering at list price.
+ */
+export async function setTenantOfferings(
+  store: Dispatchable, f: Factory, teamId: string, allowed: string[] | null, rates: Record<string, Rate>,
+): Promise<void> {
+  const info = await litellm(store, f, '/team/info', { query: { team_id: teamId } });
+  const team = info?.team_info;
+  const tf = tfMeta(team);
+
+  if (!tf) throw new Error('Not a Token Factory tenant');
+  const clean = normRates(rates);
+
+  if (Object.keys(clean).length) tf.rates = clean;
+  else delete tf.rates;
+  await litellm(store, f, '/team/update', { method: 'POST', body: { team_id: teamId, models: allowed?.length ? allowed : [], metadata: team.metadata } });
 }
 
 export const TENANT_NAME_RE = /^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$/;
@@ -349,6 +397,13 @@ function add(t: Totals, m: any): void {
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
+/** Cost of a metrics bucket at a rate (USD per 1M tokens), or LiteLLM's list-price spend. */
+export function ratedCost(m: any, r?: Rate): number {
+  if (!r) return Number(m?.spend) || 0;
+
+  return ((Number(m?.prompt_tokens) || 0) * r.inputPerM + (Number(m?.completion_tokens) || 0) * r.outputPerM) / 1e6;
+}
+
 function utcToday(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
@@ -401,6 +456,7 @@ async function listKeys(store: Dispatchable, f: Factory): Promise<ApiKey[]> {
         lastActive: k.last_active || null,
         expires:    k.expires || null,
         blocked:    !!k.blocked,
+        windowSpend: 0,
       });
     }
     if (keys.length < 100) break;
@@ -411,7 +467,7 @@ async function listKeys(store: Dispatchable, f: Factory): Promise<ApiKey[]> {
 
 const perMillion = (perToken: unknown): number => Math.round((Number(perToken) || 0) * 1e12) / 1e6;
 
-async function listOfferings(store: Dispatchable, f: Factory): Promise<Offering[]> {
+export async function listOfferings(store: Dispatchable, f: Factory): Promise<Offering[]> {
   const res = await litellm(store, f, '/model/info');
   const data: any[] = Array.isArray(res?.data) ? res.data : [];
 
@@ -427,6 +483,9 @@ async function listOfferings(store: Dispatchable, f: Factory): Promise<Offering[
       outputPerM:  perMillion(p.output_cost_per_token ?? info.output_cost_per_token),
       upstream:    typeof p.model === 'string' ? p.model : '',
       apiBase:     typeof p.api_base === 'string' ? p.api_base : '',
+      modelId:     info.id || '',
+      dbModel:     info.db_model === true,
+      catalogRef:  typeof info.tf_catalog === 'string' ? info.tf_catalog : '',
     };
   });
 }
@@ -492,6 +551,37 @@ export async function loadFactoryData(store: Dispatchable, f: Factory, days = 30
     }
   }
 
+  // Rate card: re-price the overridden offerings of tenants that have rates. One activity
+  // call per such tenant gives its tokens per day, per offering and per key.
+  const rated = tenants.filter(t => Object.keys(t.rates).length);
+  const perTenant = await Promise.all(rated.map(t => teamActivity(store, f, fromS, isoDay(to), [t.id]).then(a => ({ t, a }))));
+
+  for (const { t, a } of perTenant) {
+    for (const day of a) {
+      if (day.date < fromS) continue;
+      for (const [m, b] of Object.entries<any>(day.breakdown?.model_groups || {})) {
+        const r = t.rates[m];
+
+        if (!r) continue;
+        const delta = ratedCost(b?.metrics, r) - ratedCost(b?.metrics);
+        const point = byDate.get(day.date);
+
+        if (point) point.spend += delta;
+        totals.spend += delta;
+        slice(models, m, m).spend += delta;
+        slice(byTenant, t.id, t.displayName).spend += delta;
+        const w = windowByTeam.get(t.id) || emptyTotals();
+
+        w.spend += delta;
+        windowByTeam.set(t.id, w);
+        for (const [k, kb] of Object.entries<any>(b?.api_key_breakdown || {})) {
+          slice(byKey, k, kb?.metadata?.key_alias || `${ k.slice(0, 8) }…`).spend += ratedCost(kb?.metrics, r) - ratedCost(kb?.metrics);
+        }
+      }
+    }
+  }
+  for (const k of keys) k.windowSpend = byKey.get(k.token)?.spend || 0;
+
   const dayOfMonth = to.getUTCDate();
   const daysInMonth = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() + 1, 0)).getUTCDate();
   const keyCount = new Map<string, number>();
@@ -550,6 +640,15 @@ export interface CatalogEntry {
   namespace: string;
   name:      string;
   data:      Record<string, string>;
+  /** Created by a Blueprint (Fleet/Helm), not by the UI; cannot be unregistered here. */
+  managed:   boolean;
+}
+
+function isManaged(meta: any): boolean {
+  const l = meta?.labels || {}, a = meta?.annotations || {};
+
+  return l['token-factory.suse.com/registered-by'] !== 'ui' &&
+    !!(a['objectset.rio.cattle.io/hash'] || a['meta.helm.sh/release-name'] || l['app.kubernetes.io/managed-by'] || l['objectset.rio.cattle.io/hash']);
 }
 
 /** Engine offerings registered by tf-engine-* Blueprints (labelled ConfigMaps). */
@@ -558,7 +657,9 @@ export async function listPlatformCatalog(store: Dispatchable, clusters: string[
   const settled = await Promise.allSettled(clusters.map(async (c) => {
     const res = await store.dispatch('rancher/request', { url: `${ k8sBase(c) }/api/v1/configmaps?labelSelector=${ sel }`, timeout: REQUEST_TIMEOUT });
 
-    return (res?.items || []).map((cm: any) => ({ cluster: c, namespace: cm.metadata?.namespace, name: cm.metadata?.name, data: cm.data || {} }));
+    return (res?.items || []).map((cm: any) => ({
+      cluster: c, namespace: cm.metadata?.namespace, name: cm.metadata?.name, data: cm.data || {}, managed: isManaged(cm.metadata)
+    }));
   }));
 
   return settled.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
@@ -571,6 +672,7 @@ export interface CatalogOffer {
   offeringId: string;
   inputPerM:  number;
   outputPerM: number;
+  offering:   Offering;
 }
 
 export interface CatalogItem extends CatalogEntry {
@@ -610,7 +712,9 @@ export async function loadCatalog(store: Dispatchable): Promise<{ items: Catalog
 
     for (const { f, o } of offerSets) {
       for (const off of o || []) {
-        if (base && normUrl(off.apiBase) === base) offers.push({ factory: f, offeringId: off.id, inputPerM: off.inputPerM, outputPerM: off.outputPerM });
+        if (base && normUrl(off.apiBase) === base) offers.push({
+          factory: f, offeringId: off.id, inputPerM: off.inputPerM, outputPerM: off.outputPerM, offering: off
+        });
       }
     }
 
@@ -640,4 +744,139 @@ export async function loadAllTenants(store: Dispatchable, days = 30): Promise<{ 
       .sort((a, b) => b.window.totalTokens - a.window.totalTokens),
     failed: res.filter(r => !r.d).map(r => r.f),
   };
+}
+
+// ---------- publish offerings ----------
+
+export const OFFERING_ID_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+
+export interface PublishRequest {
+  id:          string;
+  displayName: string;
+  engine:      string;
+  apiBase:     string;
+  servedModel: string;
+  inputPerM:   number;
+  outputPerM:  number;
+  catalogRef:  string;
+}
+
+/** Adds an offering to a factory at runtime (LiteLLM /model/new, stored in its database). */
+export async function publishOffering(store: Dispatchable, f: Factory, r: PublishRequest): Promise<void> {
+  if (!OFFERING_ID_RE.test(r.id)) throw new Error('Offering id: lowercase letters, digits, ".", "_" and "-", up to 63 characters');
+  if (!r.apiBase || !r.servedModel) throw new Error('The catalog entry has no engine endpoint or served model');
+  if (!(r.inputPerM >= 0 && r.outputPerM >= 0)) throw new Error('Prices must be zero or more');
+  const existing = await listOfferings(store, f);
+
+  if (existing.some(o => o.id === r.id)) throw new Error(`${ f.displayName } already has an offering named ${ r.id }`);
+  await litellm(store, f, '/model/new', {
+    method: 'POST',
+    body:   {
+      model_name:     r.id,
+      litellm_params: {
+        model:                 `openai/${ r.servedModel }`,
+        api_base:              r.apiBase,
+        api_key:               'none',
+        input_cost_per_token:  r.inputPerM / 1e6,
+        output_cost_per_token: r.outputPerM / 1e6,
+      },
+      model_info: { engine: r.engine, display_name: r.displayName || r.id, tf_catalog: r.catalogRef },
+    },
+  });
+}
+
+/** Removes a runtime-published offering. Keys keep working for other offerings. */
+export async function unpublishOffering(store: Dispatchable, f: Factory, o: Offering): Promise<void> {
+  if (!o.dbModel || !o.modelId) throw new Error('This offering comes from the factory Blueprint values; change it there');
+  await litellm(store, f, '/model/delete', { method: 'POST', body: { id: o.modelId } });
+}
+
+// ---------- register catalog entries ----------
+
+export interface EngineCandidate {
+  service:     string;
+  apiBase:     string;
+  servedModel: string;
+  maxModelLen: number;
+  running:     boolean;
+  registered:  boolean;
+}
+
+/** Services in a namespace that answer the OpenAI /v1/models API (NIM, vLLM, Dynamo frontends). */
+export async function discoverEngines(store: Dispatchable, cluster: string, namespace: string, registered: CatalogEntry[]): Promise<EngineCandidate[]> {
+  const res = await store.dispatch('rancher/request', { url: `${ k8sBase(cluster) }/api/v1/namespaces/${ encodeURIComponent(namespace) }/services`, timeout: REQUEST_TIMEOUT });
+  const svcs: any[] = (res?.items || []).filter((s: any) => s.spec?.clusterIP && s.spec.clusterIP !== 'None' && (s.spec.ports || []).some((p: any) => p.port === 8000));
+  const known = new Set(registered.map(e => normUrl(e.data.apiBase || '')));
+
+  return Promise.all(svcs.map(async (s) => {
+    const name = s.metadata.name;
+    const apiBase = `http://${ name }.${ namespace }.svc.cluster.local:8000/v1`;
+    const out: EngineCandidate = { service: name, apiBase, servedModel: '', maxModelLen: 0, running: false, registered: known.has(normUrl(apiBase)) };
+
+    try {
+      const m = await store.dispatch('rancher/request', { url: `${ k8sBase(cluster) }/api/v1/namespaces/${ encodeURIComponent(namespace) }/services/http:${ name }:8000/proxy/v1/models`, timeout: 8000 });
+      const first = m?.data?.[0];
+
+      if (first?.id) Object.assign(out, { servedModel: first.id, maxModelLen: Number(first.max_model_len) || 0, running: true });
+    } catch {
+      // scaled to zero or not an OpenAI-compatible server
+    }
+
+    return out;
+  }));
+}
+
+export interface NewCatalogEntry {
+  cluster:     string;
+  namespace:   string;
+  name:        string;
+  displayName: string;
+  engine:      string;
+  modality:    string;
+  servedModel: string;
+  apiBase:     string;
+  maxModelLen: number;
+  vendor:      string;
+  description: string;
+  ngcResource: string;
+}
+
+export const CATALOG_NAME_RE = /^[a-z0-9]([-a-z0-9.]{0,50}[a-z0-9])?$/;
+
+/** Registers a running model in the Token Factory catalog (a labelled ConfigMap next to the engine). */
+export async function registerCatalogEntry(store: Dispatchable, e: NewCatalogEntry): Promise<void> {
+  if (!CATALOG_NAME_RE.test(e.name)) throw new Error('Name: lowercase letters, digits, "-" and ".", up to 52 characters');
+  if (!e.servedModel || !e.apiBase) throw new Error('Served model and endpoint are required');
+  const data: Record<string, string> = {
+    name: e.name, displayName: e.displayName || e.name, engine: e.engine, modality: e.modality || 'chat', servedModel: e.servedModel, apiBase: e.apiBase,
+  };
+
+  if (e.maxModelLen) data.maxModelLen = String(e.maxModelLen);
+  if (e.vendor) data.vendor = e.vendor;
+  if (e.description) data.description = e.description;
+  if (e.ngcResource) data.ngcResource = e.ngcResource;
+  await store.dispatch('rancher/request', {
+    url:     `${ k8sBase(e.cluster) }/api/v1/namespaces/${ encodeURIComponent(e.namespace) }/configmaps`,
+    method:  'POST',
+    timeout: REQUEST_TIMEOUT,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    data:    {
+      apiVersion: 'v1',
+      kind:       'ConfigMap',
+      metadata:   {
+        name:   `tf-catalog-${ e.name.replace(/\./g, '-') }`,
+        labels: { [TF_CATALOG_LABEL]: 'platform', 'token-factory.suse.com/engine': e.engine || 'other', 'token-factory.suse.com/registered-by': 'ui' },
+      },
+      data,
+    },
+  });
+}
+
+export async function unregisterCatalogEntry(store: Dispatchable, e: CatalogEntry): Promise<void> {
+  if (e.managed) throw new Error('This entry is managed by a Blueprint; remove it there');
+  await store.dispatch('rancher/request', {
+    url:     `${ k8sBase(e.cluster) }/api/v1/namespaces/${ encodeURIComponent(e.namespace) }/configmaps/${ encodeURIComponent(e.name) }`,
+    method:  'DELETE',
+    timeout: REQUEST_TIMEOUT,
+  });
 }

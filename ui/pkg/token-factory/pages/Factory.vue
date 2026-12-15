@@ -13,7 +13,8 @@ import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
 import {
   TIERS, TENANT_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
-  deleteTenant, revokeKey, type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice,
+  deleteTenant, revokeKey, setTenantOfferings, unpublishOffering,
+  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate,
 } from '../services/token-factory';
 import {
   fmtAgo, fmtDate, fmtInt, fmtMoney, fmtPrice, fmtTokens, phaseColor, phaseIcon
@@ -114,8 +115,72 @@ async function submitCreate() {
   }
 }
 
+// ---------- offerings & rates (per tenant) ----------
+// Allowlist = LiteLLM team `models` (enforced by the gateway). Rates = showback prices kept in
+// the tenant metadata; LiteLLM keeps metering at list price.
+type RateDraft = { allowed: boolean; input: string; output: string };
+const rates = reactive<{ tenantId: string; all: boolean; rows: Record<string, RateDraft>; busy: boolean; error: string; saved: boolean }>({
+  tenantId: '', all: true, rows: {}, busy: false, error: '', saved: false,
+});
+
+function initRates(t: TenantRow | null) {
+  if (!t || !data.value) return;
+  const rows: Record<string, RateDraft> = {};
+
+  for (const o of data.value.offerings) {
+    const r = t.rates[o.id];
+
+    rows[o.id] = { allowed: !t.allowedModels.length || t.allowedModels.includes(o.id), input: r ? String(r.inputPerM) : '', output: r ? String(r.outputPerM) : '' };
+  }
+  Object.assign(rates, { tenantId: t.id, all: !t.allowedModels.length, rows, busy: false, error: '', saved: false });
+}
+
+watch([selectedTenant, () => data.value?.offerings], ([t]) => {
+  if (t && !rates.busy) initRates(t as TenantRow);
+}, { immediate: true });
+
+const priceOk = (v: string) => v.trim() === '' || (Number.isFinite(Number(v)) && Number(v) >= 0);
+const ratesValid = computed(() => Object.values(rates.rows).every(r => priceOk(r.input) && priceOk(r.output)) &&
+  (rates.all || Object.values(rates.rows).some(r => r.allowed)));
+
+function effective(o: Offering, t: TenantRow): Rate {
+  return t.rates[o.id] || { inputPerM: o.inputPerM, outputPerM: o.outputPerM };
+}
+
+async function saveRates() {
+  const f = factory.value;
+
+  if (!f || !rates.tenantId || !ratesValid.value) return;
+  const card: Record<string, Rate> = {};
+
+  for (const [id, r] of Object.entries(rates.rows)) {
+    if (r.input.trim() === '' && r.output.trim() === '') continue;
+    const o = data.value?.offerings.find(x => x.id === id);
+
+    card[id] = {
+      inputPerM:  r.input.trim() === '' ? o?.inputPerM || 0 : Number(r.input),
+      outputPerM: r.output.trim() === '' ? o?.outputPerM || 0 : Number(r.output),
+    };
+  }
+  const allowed = rates.all ? null : Object.entries(rates.rows).filter(([, r]) => r.allowed).map(([id]) => id);
+
+  rates.busy = true;
+  rates.error = '';
+  try {
+    await setTenantOfferings(store, f, rates.tenantId, allowed, card);
+    await load();
+    rates.busy = false;
+    initRates(selectedTenant.value);
+    rates.saved = true;
+  } catch (e: any) {
+    rates.error = errMsg(e, 'Cannot save offerings and rates');
+  } finally {
+    rates.busy = false;
+  }
+}
+
 // ---------- confirm-type actions ----------
-type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke'; tenant?: TenantRow; key?: ApiKey };
+type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke' | 'unpublish'; tenant?: TenantRow; key?: ApiKey; offering?: Offering };
 const confirm = reactive<{ action: Action | null; busy: boolean; error: string; code: string }>({ action: null, busy: false, error: '', code: '' });
 
 const confirmText = computed(() => {
@@ -129,6 +194,7 @@ const confirmText = computed(() => {
   case 'suspend': return { title: 'Suspend tenant', body: `All API keys of ${ t } are rejected until the tenant is resumed. Usage history is kept.`, button: 'Suspend', danger: true };
   case 'resume': return { title: 'Resume tenant', body: `The API keys of ${ t } work again.`, button: 'Resume', danger: false };
   case 'delete': return { title: 'Delete tenant', body: `Deletes ${ t } and all of its API keys. Applications using them get 401 at once. Spend logs are kept for chargeback.`, button: 'Delete tenant', danger: true };
+  case 'unpublish': return { title: 'Unpublish offering', body: `Removes “${ a.offering?.id }” from this factory now. Tenants calling it get an error; their keys keep working for other offerings. The catalog entry is kept.`, button: 'Unpublish', danger: true };
   case 'revoke': return { title: 'Revoke API key', body: `Revokes “${ a.key?.alias || a.key?.keyName }” of ${ tenantById.value.get(a.key?.teamId || '')?.displayName || 'this tenant' }. Requests with it fail within the gateway cache TTL (30 s).`, button: 'Revoke key', danger: true };
   }
 
@@ -159,6 +225,7 @@ async function runConfirm() {
       if (selected.value === a.tenant.id) selected.value = null;
     }
     if (a.kind === 'revoke' && a.key) await revokeKey(store, f, a.key.token);
+    if (a.kind === 'unpublish' && a.offering) await unpublishOffering(store, f, a.offering);
     notice.value = `${ confirmText.value.button }: done.`;
     confirm.action = null;
     await load();
@@ -301,7 +368,7 @@ function back() {
             </div><div class="value">
               {{ fmtMoney(data.usage.totals.spend) }}
             </div><div class="foot">
-              at offering prices
+              at tenant rates
             </div>
           </div>
         </div>
@@ -380,6 +447,12 @@ function back() {
                       class="tier"
                       :class="t.defaultTier"
                     >{{ t.defaultTier }}</span>
+                    <div
+                      v-if="Object.keys(t.rates).length || t.allowedModels.length"
+                      class="text-muted small"
+                    >
+                      {{ [Object.keys(t.rates).length ? 'custom rates' : '', t.allowedModels.length ? `${ t.allowedModels.length } offering(s)` : ''].filter(Boolean).join(' · ') }}
+                    </div>
                   </td>
                   <td class="num">
                     {{ t.keyCount }}
@@ -441,7 +514,7 @@ function back() {
                       <div class="td-facts">
                         <div><span class="text-muted">Created</span> {{ fmtDate(t.createdAt) }}</div>
                         <div><span class="text-muted">Monthly budget</span> {{ t.monthlyBudget ? fmtMoney(t.monthlyBudget) : 'none' }}</div>
-                        <div><span class="text-muted">Lifetime spend</span> {{ fmtMoney(t.spend) }}</div>
+                        <div><span class="text-muted">Lifetime spend</span> {{ fmtMoney(t.spend) }} <span class="text-muted small">at list price</span></div>
                         <div><span class="text-muted">Portal login</span> {{ t.hasAccessCode ? `tenant “${ t.name }” + access code` : 'no access code' }}</div>
                       </div>
                       <CapMeter
@@ -449,6 +522,93 @@ function back() {
                         :cap="t.monthlyTokenCap"
                         :projected="t.projected"
                       />
+                      <div class="rates-head mt-20">
+                        <h4>Offerings &amp; rates</h4>
+                        <label class="all-toggle">
+                          <input
+                            v-model="rates.all"
+                            type="checkbox"
+                          > All offerings, including ones published later
+                        </label>
+                      </div>
+                      <Banner
+                        v-if="rates.error"
+                        color="error"
+                      >
+                        {{ rates.error }}
+                      </Banner>
+                      <table class="sortable-table inner rates">
+                        <thead>
+                          <tr>
+                            <th>Allowed</th><th>Offering</th><th class="num">
+                              List in / out · 1M
+                            </th><th class="num">
+                              Tenant input · 1M
+                            </th><th class="num">
+                              Tenant output · 1M
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr
+                            v-for="o in data.offerings"
+                            :key="o.id"
+                          >
+                            <td>
+                              <input
+                                v-if="rates.rows[o.id]"
+                                v-model="rates.rows[o.id].allowed"
+                                type="checkbox"
+                                :disabled="rates.all"
+                                :aria-label="`Allow ${ o.id }`"
+                              >
+                            </td>
+                            <td><code>{{ o.id }}</code></td>
+                            <td class="num text-muted">
+                              {{ fmtPrice(o.inputPerM) }} / {{ fmtPrice(o.outputPerM) }}
+                            </td>
+                            <td class="num">
+                              <input
+                                v-if="rates.rows[o.id]"
+                                v-model="rates.rows[o.id].input"
+                                class="price"
+                                :class="{ invalid: !priceOk(rates.rows[o.id].input) }"
+                                inputmode="decimal"
+                                :placeholder="String(o.inputPerM)"
+                                :aria-label="`${ o.id } input price for this tenant`"
+                              >
+                            </td>
+                            <td class="num">
+                              <input
+                                v-if="rates.rows[o.id]"
+                                v-model="rates.rows[o.id].output"
+                                class="price"
+                                :class="{ invalid: !priceOk(rates.rows[o.id].output) }"
+                                inputmode="decimal"
+                                :placeholder="String(o.outputPerM)"
+                                :aria-label="`${ o.id } output price for this tenant`"
+                              >
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <div class="rates-foot">
+                        <span class="text-muted small">
+                          Empty = list price. The gateway enforces the allowlist; rates price this tenant's showback ({{ data.offerings.filter(o => t.rates[o.id]).map(o => `${ o.id } ${ fmtPrice(effective(o, t).inputPerM) }/${ fmtPrice(effective(o, t).outputPerM) }`).join(', ') || 'list prices' }}).
+                        </span>
+                        <span
+                          v-if="rates.saved"
+                          class="status-text good small"
+                        ><span aria-hidden="true">✓</span> Saved</span>
+                        <button
+                          class="btn btn-sm role-primary"
+                          type="button"
+                          :disabled="rates.busy || !ratesValid"
+                          @click="saveRates"
+                        >
+                          {{ rates.busy ? 'Saving…' : 'Save offerings & rates' }}
+                        </button>
+                      </div>
                       <h4 class="mt-20">
                         API keys
                       </h4>
@@ -465,7 +625,7 @@ function back() {
                         <thead>
                           <tr>
                             <th>Name</th><th>Key</th><th>Tier</th><th>Limits</th><th class="num">
-                              Spend
+                              Showback · {{ days }}d
                             </th><th>Last used</th><th />
                           </tr>
                         </thead>
@@ -488,8 +648,11 @@ function back() {
                             <td class="text-muted small">
                               {{ k.rpm ?? '∞' }} req/min · {{ k.tpm != null ? fmtInt(k.tpm) : '∞' }} tok/min
                             </td>
-                            <td class="num">
-                              {{ fmtMoney(k.spend) }}
+                            <td
+                              class="num"
+                              :title="`Lifetime at list price: ${ fmtMoney(k.spend) }`"
+                            >
+                              {{ fmtMoney(k.windowSpend) }}
                             </td><td>{{ fmtAgo(k.lastActive) }}</td>
                             <td class="num">
                               <button
@@ -626,7 +789,7 @@ function back() {
             <thead>
               <tr>
                 <th>Name</th><th>Tenant</th><th>Key</th><th>Tier</th><th>Limits</th><th class="num">
-                  Spend
+                  Showback · {{ days }}d
                 </th><th>Created</th><th>Last used</th><th />
               </tr>
             </thead>
@@ -653,8 +816,11 @@ function back() {
                 <td class="text-muted small">
                   {{ k.rpm ?? '∞' }} req/min · {{ k.tpm != null ? fmtInt(k.tpm) : '∞' }} tok/min
                 </td>
-                <td class="num">
-                  {{ fmtMoney(k.spend) }}
+                <td
+                  class="num"
+                  :title="`Lifetime at list price: ${ fmtMoney(k.spend) }`"
+                >
+                  {{ fmtMoney(k.windowSpend) }}
                 </td><td>{{ fmtDate(k.createdAt) }}</td><td>{{ fmtAgo(k.lastActive) }}</td>
                 <td class="num">
                   <button
@@ -679,7 +845,7 @@ function back() {
                   Input / 1M
                 </th><th class="num">
                   Output / 1M
-                </th>
+                </th><th>Source</th><th />
               </tr>
             </thead>
             <tbody>
@@ -694,6 +860,19 @@ function back() {
                   {{ fmtPrice(o.inputPerM) }}
                 </td><td class="num">
                   {{ fmtPrice(o.outputPerM) }}
+                </td>
+                <td class="text-muted small">
+                  {{ o.dbModel ? 'Published from the catalog' : 'Blueprint values' }}
+                </td>
+                <td class="num">
+                  <button
+                    v-if="o.dbModel"
+                    class="btn btn-sm role-link danger"
+                    type="button"
+                    @click="ask({ kind: 'unpublish', offering: o })"
+                  >
+                    Unpublish
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -862,6 +1041,15 @@ function back() {
 </template>
 
 <style scoped>
+.rates-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.rates-head h4 { margin: 0; }
+.all-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+.all-toggle input, .rates input[type=checkbox] { width: auto; }
+.rates input.price { width: 96px; height: 30px; padding: 4px 8px; text-align: right; }
+.rates input.price.invalid { border-color: var(--error); }
+.rates-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; margin-top: 8px; }
+.rates-foot .text-muted { flex: 1; }
+
 .crumbs { margin-bottom: 6px; font-size: 13px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
 .page-header h1 { display: flex; align-items: center; }

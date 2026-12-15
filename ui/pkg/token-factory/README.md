@@ -5,8 +5,8 @@ Adds the **Factories** group to the SUSE AI Factory menu (between Blueprints and
 | Page | What the admin sees |
 |---|---|
 | Factories → Overview | Every Token Factory (AIWorkload of the `tf-factory` Blueprint): status, endpoint, tenants, 30-day tokens and showback |
-| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Offerings (prices, tiers) |
-| Factories → Catalog | Apps-style cards for the engine models registered by `tf-engine-*` Blueprints, with a detail drawer: specs, which factories offer it and at what price, a curl snippet |
+| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap, **offerings & rates**), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Offerings (prices, source, unpublish) |
+| Factories → Catalog | Apps-style cards. **Deployed** models (registered by `tf-engine-*` Blueprints or with *Register model*) show specs, which factories offer them and at what price, *Publish to factory* / *Unpublish*, and a curl snippet. **NGC catalog** cards show every NGC model NIM as a showcase (not deployable from here) |
 | Factories → Tenants | All tenants across factories, filter "needs attention" (suspended, near or projected over cap) |
 
 It does not replace aif-ui: it contributes pages to aif-ui's `suseai` product. In M3 the pages
@@ -19,6 +19,22 @@ with the master key from Secret `tf-credentials`, read with the logged-in user's
 and kept in memory only. Users who cannot read that Secret see "No access". Tenants are
 LiteLLM teams with `metadata.tf.tenant: true`, the same contract as aif-tf `tf-api` and the
 tenant portal; access codes are stored as `sha256(upper(trim(code)))` only.
+
+## Offerings and rates
+- *Publish to factory* adds an offering to that factory's LiteLLM at runtime (`/model/new`, list prices per 1M
+  tokens). *Unpublish* removes runtime offerings only; offerings from the `tf-factory` Blueprint values stay.
+- *Register model* lists the services on port 8000 in a namespace, probes `/v1/models`, and creates the catalog
+  ConfigMap (`token-factory.suse.com/catalog=platform`, `registered-by: ui`) next to the engine.
+- A tenant's **allowlist** is its LiteLLM team `models` (enforced by the gateway); its **rate card** is
+  `metadata.tf.rates`. Showback in this UI and in the tenant portal re-prices tokens with the rate card; LiteLLM's own
+  spend stays at list price (aif-tf ADR-0007).
+
+## NGC snapshot
+`data/ngc-nim-models.json` is a snapshot of the public NGC catalog, model NIMs only (`nim/<team>/<model>`). Refresh:
+```sh
+node pkg/token-factory/scripts/ngc-snapshot.mjs > pkg/token-factory/data/ngc-nim-models.json
+```
+It uses the public, unauthenticated NGC search API. The JSON is loaded lazily when the Catalog opens.
 
 ## Run it (developer load, nothing installed in the cluster)
 ```sh
@@ -39,6 +55,6 @@ to pick up changes.
 
 ## Test
 ```sh
-yarn test pkg/token-factory       # access-code parity with tf-api, proxy calls, usage aggregation
+yarn test pkg/token-factory       # access codes, proxy calls, usage, rate card, publish, register, NGC matching
 yarn lint && yarn typecheck
 ```
