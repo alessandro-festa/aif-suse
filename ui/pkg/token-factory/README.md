@@ -4,8 +4,8 @@ Adds the **Factories** group to the SUSE AI Factory menu (between Blueprints and
 
 | Page | What the admin sees |
 |---|---|
-| Factories → Overview | Every Token Factory (AIWorkload of the `tf-factory` Blueprint): status, endpoint, tenants, 30-day tokens and showback |
-| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap, **offerings & rates**), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Offerings (prices, source, unpublish) |
+| Factories → Overview | Every Token Factory (AIWorkload of the `tf-factory` Blueprint): status (Deploying until Ready), endpoint, tenants, 30-day tokens and showback. **Create factory** (namespace, generated `tf-credentials`, `tf-tiers`, AIWorkload). **Tokens per minute** live chart, foldable, folded by default |
+| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap, **Change tier**, **offerings & rates**), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Tiers (create, edit, delete tenant plans), Offerings (prices, source, unpublish) |
 | Factories → Catalog | Apps-style cards. **Deployed** models (registered by `tf-engine-*` Blueprints or with *Register model*) show specs, which factories offer them and at what price, *Publish to factory* / *Unpublish*, and a curl snippet. **NGC catalog** cards show every NGC model NIM as a showcase (not deployable from here) |
 | Factories → Tenants | All tenants across factories, filter "needs attention" (suspended, near or projected over cap) |
 
@@ -28,6 +28,12 @@ tenant portal; access codes are stored as `sha256(upper(trim(code)))` only.
 - A tenant's **allowlist** is its LiteLLM team `models` (enforced by the gateway); its **rate card** is
   `metadata.tf.rates`. Showback in this UI and in the tenant portal re-prices tokens with the rate card; LiteLLM's own
   spend stays at list price (aif-tf ADR-0007).
+
+## Tiers
+A tier is a tenant plan (aif-tf ADR-0008): RPM/TPM per key, monthly token cap, optional monthly budget. Tiers live per
+factory in ConfigMap `tf-tiers` (`tiers.json`), the same file tf-api mounts. *Change tier* sets the tenant's default
+tier, cap and LiteLLM team budget, and can push the tier's RPM/TPM onto the tenant's existing keys. *+ New tier* in
+that dialog creates a tier without leaving it.
 
 ## NGC snapshot
 `data/ngc-nim-models.json` is a snapshot of the public NGC catalog, model NIMs only (`nim/<team>/<model>`). Refresh:

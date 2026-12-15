@@ -15,6 +15,11 @@ holds the module's Blueprints, charts and services.
 | `charts/aif-operator/files/blueprints/tf-*.yaml` | Bundled TF Blueprints, synced from aif-tf releases | TF-MS-010 |
 | `ui/pkg/aif-ui` | Settings → Modules panel; `NAV_GROUPS`; Token Factory pages | PRD-05 |
 
+## Status (2026-12-15)
+Shipped so far as the developer-loadable package `ui/pkg/token-factory` (see its README): Factories overview with
+create factory and live metering, factory detail with tenants, tiers, usage, keys and offerings, Catalog, Tenants.
+The operator rows above are M3 and not started; see aif-tf `docs/milestones.md`.
+
 ## Rules
 - Never push to `SUSE/aif` (upstream). Push only to `origin` (the fork).
 - Rebase onto `upstream/main` every week. Keep the changes generic (`spec.modules` is designed for more modules and
