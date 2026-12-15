@@ -15,9 +15,9 @@ import { helixFetch, helixList, type HelixInstance } from './helix-client';
 import { addGitHubModel, addHuggingFaceModel } from './customization';
 import { listAll } from './models';
 
-export type Engine = 'vllm' | 'nim' | 'generic' | 'ollama';
+export type Engine = 'vllm' | 'nim' | 'generic' | 'ollama' | 'llamacpp';
 // reference = an Ollama pull reference: library name, hf.co/<repo>:<quant> or an OCI registry ref
-export type DeploymentSource = 'huggingface' | 'github' | 'workspace' | 'reference';
+export type DeploymentSource = 'huggingface' | 'github' | 'workspace' | 'reference' | 'fileset';
 export type DeploymentStatus = 'UNKNOWN' | 'CREATED' | 'PENDING' | 'READY' | 'ERROR' | 'DELETING' | 'DELETED' | 'LOST';
 
 export const ENGINES: { value: Engine; label: string; description: string }[] = [
@@ -25,7 +25,17 @@ export const ENGINES: { value: Engine; label: string; description: string }[] = 
   { value: 'nim', label: 'NVIDIA NIM', description: 'An optimized NIM container from NGC. Needs the image and tag.' },
   { value: 'ollama', label: 'Ollama', description: 'GGUF models on CPU or GPU, pulled from the Ollama library, Hugging Face or an OCI registry.' },
   { value: 'generic', label: 'Custom image', description: 'Any OpenAI-compatible server image you provide.' },
+  // Lab-only CPU engines (kind lab, no GPU): the engine pulls the model from Hugging Face itself.
+  { value: 'llamacpp', label: 'llama.cpp (CPU, lab)', description: 'GGUF models straight from Hugging Face, on CPU.' },
 ];
+
+/** Engines that run without a GPU. */
+export const CPU_ENGINES: Engine[] = ['ollama', 'llamacpp'];
+/** Lab engines that pull from Hugging Face themselves and serve under the deployment name. */
+export const SERVED_ENGINES: Engine[] = ['llamacpp'];
+export const LAB_IMAGES: Record<'llamacpp', { name: string; tag: string }> = {
+  llamacpp: { name: 'ghcr.io/ggml-org/llama.cpp', tag: 'server' },
+};
 
 // vLLM falls back to Helix's model-agnostic default image; Ollama to ours; the others have no safe default
 export const ENGINES_REQUIRING_IMAGE: Engine[] = ['nim', 'generic'];
@@ -35,6 +45,7 @@ export const SOURCES: Record<Engine, DeploymentSource[]> = {
   nim:     ['huggingface', 'github', 'workspace'],
   generic: ['huggingface', 'github', 'workspace'],
   ollama:  ['reference', 'workspace', 'github'],
+  llamacpp: ['huggingface', 'fileset'],
 };
 
 // Dev build loaded into kind (see build/ollama-helix/README.md); needs a hosted image before release
@@ -51,6 +62,8 @@ export interface DeploymentForm {
   githubPath:  string;
   model:       string; // workspace/name of an existing model entity
   ggufFile:    string; // Ollama: the GGUF in that model's fileset
+  quant?:      string; // llama.cpp: the GGUF quantization or file to pull (Q4_K_M)
+  modelUrl?:   string; // llama.cpp, fileset source: in-cluster URL of a GGUF in a Helix fileset
   engine:      Engine;
   imageName:   string;
   imageTag:    string;
@@ -126,11 +139,13 @@ export function deploymentErrors(f: DeploymentForm, gpuAllocatable: number): str
   if (f.source === 'reference' && !f.reference.trim()) errors.push('Enter a model reference');
   if (f.source === 'workspace' && !f.model) errors.push('Choose a model');
   if (f.source === 'workspace' && f.engine === 'ollama' && f.model && !f.ggufFile) errors.push('Choose a GGUF file');
+  if (f.engine === 'llamacpp' && f.source === 'huggingface' && !(f.quant || '').trim()) errors.push('Choose the GGUF quantization to pull');
+  if (f.source === 'fileset' && !(f.modelUrl || '').trim()) errors.push('Choose the fileset and GGUF file');
   if (ENGINES_REQUIRING_IMAGE.includes(f.engine) && (!f.imageName.trim() || !f.imageTag.trim())) {
     errors.push('This engine needs an image name and tag');
   }
-  // Ollama runs on CPU too; the other engines need a GPU
-  const min = f.engine === 'ollama' ? 0 : 1;
+  // Ollama and the lab engines run on CPU; the others need a GPU
+  const min = CPU_ENGINES.includes(f.engine) ? 0 : 1;
   const max = Math.max(gpuAllocatable, min);
   if (!(Number(f.gpu) >= min && Number(f.gpu) <= max)) errors.push(`GPUs must be between ${ min } and ${ max }`);
 
@@ -185,6 +200,7 @@ async function ollamaWorkspaceModel(inst: HelixInstance, modelRef: string, file:
 export function buildDeploymentConfig(
   f: DeploymentForm, name: string, modelRef: string | undefined, ollama?: { pull?: string; gguf?: string },
 ): Record<string, unknown> {
+  if (SERVED_ENGINES.includes(f.engine)) return buildServedConfig(f, name);
   const [modelNamespace, modelName] = (modelRef || '').split('/');
   const isOllama = f.engine === 'ollama';
   const imageName = f.imageName.trim() || (isOllama ? OLLAMA_IMAGE.name : '');
@@ -213,6 +229,50 @@ export function buildDeploymentConfig(
   };
 }
 
+/**
+ * A lab engine config: Helix's generic engine runs llama.cpp's server image,
+ * which downloads the GGUF from Hugging Face and serves it on :8000 under the
+ * deployment name. No model entity is mounted.
+ */
+export function buildServedConfig(f: DeploymentForm, name: string): Record<string, unknown> {
+  const engine = 'llamacpp';
+  const served = f.name.trim();
+  const repo = f.repoId.trim();
+  const image = { name: f.imageName.trim() || LAB_IMAGES[engine].name, tag: f.imageTag.trim() || LAB_IMAGES[engine].tag };
+  // A Helix fileset is downloaded by URL; -m is where to keep it (without a model path the
+  // server starts in router mode and serves nothing).
+  const source = f.source === 'fileset'
+    ? ['-mu', (f.modelUrl || '').trim(), '-m', `/tmp/llama.cpp/${ served }.gguf`]
+    : ['-hf', `${ repo }:${ (f.quant || '').trim() }`];
+  const args = [...source, '--alias', served, '--host', '0.0.0.0', '--port', '8000', '-c', '4096'];
+  const envs: Record<string, string> = { LLAMA_CACHE: '/tmp/llama.cpp' };
+
+  return {
+    name,
+    engine:          'generic',
+    model_spec:      {},
+    executor_config: {
+      gpu:               0,
+      ...(f.diskSize.trim() ? { disk_size: f.diskSize.trim() } : {}),
+      image_name:        image.name,
+      image_tag:         image.tag,
+      health_check_path: '/health',
+      additional_args:   args,
+      additional_envs:   { ...envs, AIF_ENGINE: engine, AIF_SERVED_NAME: served, AIF_SERVED_MODEL: f.source === 'fileset' ? (f.modelUrl || '').replace(/^.*\/filesets\//, 'fileset ') : repo },
+    },
+  };
+}
+
+/** The lab engine a config uses, from its markers. */
+export function servedEngine(c: ModelDeploymentConfig | null | undefined): 'llamacpp' | undefined {
+  return c?.executor_config?.additional_envs?.AIF_ENGINE === 'llamacpp' ? 'llamacpp' : undefined;
+}
+
+/** The name a lab-engine config serves its model under. */
+export function servedName(c: ModelDeploymentConfig | null | undefined): string | undefined {
+  return c?.executor_config?.additional_envs?.AIF_SERVED_NAME;
+}
+
 /** The Ollama model name a config serves, or undefined for other engines. */
 export function ollamaName(c: ModelDeploymentConfig | null | undefined): string | undefined {
   return c?.executor_config?.additional_envs?.AIF_OLLAMA_NAME;
@@ -221,6 +281,27 @@ export function ollamaName(c: ModelDeploymentConfig | null | undefined): string 
 export const ollamaProviderName = (name: string) => `${ name }-ollama`;
 // Helix normalizes the served id `<name>:latest`
 export const ollamaEntityName = (name: string) => `${ name }-latest`;
+
+/**
+ * Registers a READY lab-engine deployment's Service as an external provider:
+ * like Ollama, it serves a name Helix's deployment provider can't map, so Helix
+ * discovers the model through this provider. Returns the provider name.
+ */
+export async function ensureServedProvider(inst: HelixInstance, workspace: string, d: ModelDeployment, c: ModelDeploymentConfig): Promise<string> {
+  const name = `${ servedName(c) }-${ servedEngine(c) }`;
+  const [pws, pname] = (d.model_provider_id || '').split('/');
+  const auto = await helixFetch<{ host_url: string }>(inst, `${ base(pws) }/providers/${ encodeURIComponent(pname) }`);
+  try {
+    await helixFetch(inst, `${ base(workspace) }/providers`, {
+      method: 'POST',
+      body:   JSON.stringify({ name, host_url: auto.host_url, description: `${ servedEngine(c) } deployment ${ d.name } (lab)` }),
+    });
+  } catch (e: any) {
+    if (e?.status !== 409) throw e;
+  }
+
+  return name;
+}
 
 /**
  * Registers a READY Ollama deployment's Service as an external provider, so
@@ -255,6 +336,8 @@ async function modelSource(
   const tokenSecret = f.tokenSecret.trim() || undefined;
 
   if (f.source === 'reference') return { ollama: { pull: f.reference.trim() } };
+  // The lab engines pull from Hugging Face themselves: nothing to register.
+  if (SERVED_ENGINES.includes(f.engine)) return {};
   if (f.source === 'huggingface') {
     return { modelRef: register ? await addHuggingFaceModel(inst, workspace, baseName, f.repoId, tokenSecret) : `${ workspace }/${ baseName }` };
   }

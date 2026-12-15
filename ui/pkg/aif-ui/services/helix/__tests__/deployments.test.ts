@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   buildDeploymentConfig, deploymentErrors, createModelDeployment, previewDeploymentConfig, isSettledDeployment, ggufQuant, ensureOllamaProvider, deleteDeployment,
-  OLLAMA_IMAGE, type DeploymentForm,
+  OLLAMA_IMAGE, servedEngine, servedName, type DeploymentForm,
 } from '../deployments';
 import type { HelixInstance } from '../helix-client';
 
@@ -167,4 +167,54 @@ describe('previewDeploymentConfig', () => {
 
 it('treats READY, ERROR, DELETED and LOST as settled', () => {
   expect(['READY', 'ERROR', 'PENDING', 'CREATED'].map(isSettledDeployment)).toEqual([true, true, false, false]);
+});
+
+describe('lab CPU engines', () => {
+  const base = {
+    name: 'ace', source: 'huggingface', repoId: 'bartowski/nvidia_AceInstruct-1.5B-GGUF', tokenSecret: '', reference: '', githubRepo: '', githubRevision: '', githubPath: '',
+    model: '', ggufFile: '', engine: 'llamacpp', imageName: '', imageTag: '', gpu: 0, diskSize: '', loraEnabled: false, quant: 'Q4_K_M',
+  } as any;
+
+  it('runs llama.cpp through the generic engine, pulling the GGUF from Hugging Face', () => {
+    expect(buildDeploymentConfig(base, 'ace-config', undefined)).toEqual({
+      name:            'ace-config',
+      engine:          'generic',
+      model_spec:      {},
+      executor_config: {
+        gpu:               0,
+        image_name:        'ghcr.io/ggml-org/llama.cpp',
+        image_tag:         'server',
+        health_check_path: '/health',
+        additional_args:   ['-hf', 'bartowski/nvidia_AceInstruct-1.5B-GGUF:Q4_K_M', '--alias', 'ace', '--host', '0.0.0.0', '--port', '8000', '-c', '4096'],
+        additional_envs:   { LLAMA_CACHE: '/tmp/llama.cpp', AIF_ENGINE: 'llamacpp', AIF_SERVED_NAME: 'ace', AIF_SERVED_MODEL: 'bartowski/nvidia_AceInstruct-1.5B-GGUF' },
+      },
+    });
+  });
+
+  it('marks the config so the READY step can register its provider', () => {
+    const c: any = buildDeploymentConfig(base, 'ace-config', undefined);
+    expect(servedEngine(c)).toBe('llamacpp');
+    expect(servedName(c)).toBe('ace');
+  });
+
+  it('needs no GPU, and a quantization for llama.cpp', () => {
+    expect(deploymentErrors(base, 0)).toEqual([]);
+    expect(deploymentErrors({ ...base, quant: '' }, 0)).toContain('Choose the GGUF quantization to pull');
+  });
+});
+
+describe('llama.cpp from a Helix fileset', () => {
+  const f = {
+    name: 'qwen05-geeko', source: 'fileset', repoId: '', tokenSecret: '', reference: '', githubRepo: '', githubRevision: '', githubPath: '',
+    model: '', ggufFile: '', engine: 'llamacpp', imageName: '', imageTag: '', gpu: 0, diskSize: '', loraEnabled: false, quant: '',
+    modelUrl: 'http://nemo-helix-api.nemo-helix.svc.cluster.local:8080/apis/files/v2/workspaces/default/filesets/qwen05-geeko/-/model.gguf',
+  } as any;
+
+  it('downloads the GGUF by URL and keeps it under a local path (no router mode)', () => {
+    const c: any = buildDeploymentConfig(f, 'qwen05-geeko-config', undefined);
+    expect(c.executor_config.additional_args.slice(0, 4)).toEqual(['-mu', f.modelUrl, '-m', '/tmp/llama.cpp/qwen05-geeko.gguf']);
+    expect(c.executor_config.additional_envs.AIF_SERVED_MODEL).toBe('fileset qwen05-geeko/-/model.gguf');
+    expect(deploymentErrors(f, 0)).toEqual([]);
+    expect(deploymentErrors({ ...f, modelUrl: '' }, 0)).toContain('Choose the fileset and GGUF file');
+  });
 });

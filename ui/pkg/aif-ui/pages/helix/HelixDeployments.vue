@@ -12,10 +12,12 @@ import { listTrainableModels, type TrainableModel } from '../../services/helix/c
 import { fetchClusterFacts, GPU_RESOURCE, type ClusterFacts } from '../../services/helix/capabilities';
 import {
   listDeployments, getDeployment, getDeploymentConfig, deleteDeployment, createModelDeployment, previewDeploymentConfig, deploymentErrors, isSettledDeployment,
-  listGgufFiles, ensureOllamaProvider, ollamaName,
-  ENGINES, ENGINES_REQUIRING_IMAGE, SOURCES, OLLAMA_IMAGE,
+  listGgufFiles, ensureOllamaProvider, ollamaName, ensureServedProvider, servedEngine, servedName,
+  ENGINES, ENGINES_REQUIRING_IMAGE, SOURCES, OLLAMA_IMAGE, CPU_ENGINES, LAB_IMAGES,
   type DeploymentForm, type DeploymentSource, type ModelDeployment, type ModelDeploymentConfig,
 } from '../../services/helix/deployments';
+import { filesetFileUrl } from '../../services/helix/lab-finetune';
+import { inspectForLab, quantOf, memoryEstimateGiB, type HfModelInfo, type HfRecommendation } from '../../services/helix/hf-inspect';
 import { useHelixInstance } from '../../composables/useHelixInstance';
 import { useHelixWorkspace } from '../../composables/useHelixWorkspace';
 import { useJobPolling } from '../../composables/useJobPolling';
@@ -91,13 +93,21 @@ function emptyForm(): DeploymentForm {
   return {
     name: '', source: noGpu.value ? 'reference' : 'huggingface', repoId: '', tokenSecret: '', reference: '',
     githubRepo: '', githubRevision: '', githubPath: '', model: '', ggufFile: '', engine: noGpu.value ? 'ollama' : 'vllm',
-    imageName: '', imageTag: '', gpu: noGpu.value ? 0 : 1, diskSize: '', loraEnabled: false,
+    imageName: '', imageTag: '', gpu: noGpu.value ? 0 : 1, diskSize: '', loraEnabled: false, quant: '',
   };
 }
 
 const SOURCE_LABELS: Record<DeploymentSource, string> = {
-  reference: 'Model reference', huggingface: 'Hugging Face', github: 'GitHub', workspace: 'Model in workspace',
+  reference: 'Model reference', huggingface: 'Hugging Face', github: 'GitHub', workspace: 'Model in workspace', fileset: 'Helix fileset',
 };
+// llama.cpp from a Helix fileset: the GGUF a lab fine-tune (or anyone) uploaded
+const fsName = ref('');
+const fsFile = ref('model.gguf');
+watch([fsName, fsFile, () => form.value.source], () => {
+  if (form.value.source === 'fileset' && selected.value) {
+    form.value.modelUrl = fsName.value.trim() ? filesetFileUrl(selected.value, workspace.value, fsName.value.trim(), fsFile.value.trim() || 'model.gguf') : '';
+  }
+});
 
 const form       = ref<DeploymentForm>(emptyForm());
 const models     = ref<TrainableModel[]>([]);
@@ -133,11 +143,59 @@ async function toggleAdvanced() {
 const errors = computed(() => deploymentErrors(form.value, gpuCount.value));
 const needsImage = computed(() => ENGINES_REQUIRING_IMAGE.includes(form.value.engine));
 const isOllama = computed(() => form.value.engine === 'ollama');
+const cpuEngine = computed(() => CPU_ENGINES.includes(form.value.engine));
+const labImage = computed(() => (form.value.engine === 'llamacpp' ? LAB_IMAGES.llamacpp : null));
 
 watch(() => form.value.engine, (engine) => {
   const f = form.value;
   if (!SOURCES[engine].includes(f.source)) f.source = SOURCES[engine][0];
-  if (engine !== 'ollama' && Number(f.gpu) < 1) f.gpu = 1;
+  if (CPU_ENGINES.includes(engine) && engine !== 'ollama') f.gpu = 0;
+  else if (!CPU_ENGINES.includes(engine) && Number(f.gpu) < 1) f.gpu = 1;
+});
+
+// ── Hugging Face pre-check (lab) ────────────────────────────────────────────
+// Reads the repo through the Hub API and says which engine serves it on CPU.
+const hfChecking = ref(false);
+const hfError    = ref<string | null>(null);
+const hfInfo     = ref<HfModelInfo | null>(null);
+const hfAdvice   = ref<HfRecommendation | null>(null);
+const hfQuants   = ref<string[]>([]);
+
+async function checkHf() {
+  const repo = form.value.repoId.trim();
+  if (!repo) return;
+  hfChecking.value = true;
+  hfError.value = null;
+  hfInfo.value = null;
+  hfAdvice.value = null;
+  try {
+    const { info, recommendation, buildFiles } = await inspectForLab(repo);
+    hfInfo.value = info;
+    hfAdvice.value = recommendation;
+    hfQuants.value = [...new Set((buildFiles || info.ggufFiles).map(quantOf).filter((q): q is string => !!q))];
+  } catch (e: any) {
+    hfError.value = e?.message || String(e);
+  } finally {
+    hfChecking.value = false;
+  }
+}
+
+function useAdvice() {
+  const a = hfAdvice.value;
+  if (!a?.engine) return;
+  const advice = { ...a };
+  form.value.engine = advice.engine!;
+  if (advice.repo) form.value.repoId = advice.repo;
+  if (advice.quant) form.value.quant = advice.quant;
+  // Changing the repo clears the check; keep the advice shown
+  hfAdvice.value = advice;
+}
+
+watch(() => form.value.repoId, (repo) => {
+  if (hfAdvice.value?.repo === repo) return;
+  hfInfo.value = null;
+  hfAdvice.value = null;
+  hfError.value = null;
 });
 
 // Ollama loads one GGUF out of the chosen workspace model
@@ -236,16 +294,21 @@ const providerError = ref<string | null>(null);
 
 watch(() => [detail.value?.status, config.value?.name], async() => {
   const d = detail.value;
-  if (!d || d.status !== 'READY' || !d.model_provider_id || !ollamaName(config.value) || ollamaEntity.value) return;
+  if (!d || d.status !== 'READY' || !d.model_provider_id || ollamaEntity.value) return;
   try {
-    ollamaEntity.value = await ensureOllamaProvider(selected.value!, workspace.value, d, config.value!);
+    if (ollamaName(config.value)) ollamaEntity.value = await ensureOllamaProvider(selected.value!, workspace.value, d, config.value!);
+    else if (servedName(config.value)) {
+      // Helix discovers the served model through the provider, named after the served name
+      await ensureServedProvider(selected.value!, workspace.value, d, config.value!);
+      ollamaEntity.value = toEntityName(servedName(config.value)!);
+    }
   } catch (e: any) {
-    providerError.value = e?.message || 'Failed to register the Ollama model';
+    providerError.value = e?.message || 'Failed to register the model';
   }
 });
 
 function engineLabel(c: ModelDeploymentConfig): string {
-  const engine = ollamaName(c) ? 'ollama' : c.engine;
+  const engine = ollamaName(c) ? 'ollama' : (servedEngine(c) || c.engine);
 
   return ENGINES.find(e => e.value === engine)?.label || c.engine;
 }
@@ -253,7 +316,7 @@ function engineLabel(c: ModelDeploymentConfig): string {
 function modelLabel(c: ModelDeploymentConfig): string {
   const env = c.executor_config?.additional_envs || {};
 
-  return env.AIF_OLLAMA_MODEL || c.model_entity_id || `${ c.model_spec?.model_namespace }/${ c.model_spec?.model_name }`;
+  return env.AIF_OLLAMA_MODEL || env.AIF_SERVED_MODEL || c.model_entity_id || `${ c.model_spec?.model_namespace }/${ c.model_spec?.model_name }`;
 }
 
 function openDetail(d: ModelDeployment) {
@@ -274,7 +337,7 @@ function closeDetail() {
 }
 
 function chat() {
-  const model = ollamaName(config.value) ? ollamaEntity.value : config.value?.model_spec?.model_name;
+  const model = ollamaName(config.value) || servedName(config.value) ? ollamaEntity.value : config.value?.model_spec?.model_name;
   router.push({ name: `c-cluster-${ PRODUCT }-${ PAGE_TYPES.HELIX_PLAYGROUND }`, params: { cluster }, query: model ? { model } : {} });
 }
 
@@ -505,6 +568,103 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                   label="HF token secret (gated repos)"
                   placeholder="hf-token"
                 />
+                <div
+                  v-if="form.engine === 'llamacpp'"
+                  class="quant"
+                >
+                  <label class="text-muted">GGUF quantization</label>
+                  <select
+                    v-if="hfQuants.length"
+                    v-model="form.quant"
+                  >
+                    <option
+                      v-for="q in hfQuants"
+                      :key="q"
+                      :value="q"
+                    >
+                      {{ q }}
+                    </option>
+                  </select>
+                  <input
+                    v-else
+                    v-model="form.quant"
+                    placeholder="Q4_K_M"
+                  >
+                </div>
+              </div>
+              <div
+                v-if="form.source === 'huggingface'"
+                class="hf-check mb-10"
+              >
+                <button
+                  type="button"
+                  class="btn btn-sm role-secondary"
+                  :disabled="!form.repoId.trim() || hfChecking"
+                  @click="checkHf"
+                >
+                  {{ hfChecking ? 'Checking…' : 'Check on Hugging Face' }}
+                </button>
+                <span
+                  v-if="hfError"
+                  class="text-error ml-10"
+                >{{ hfError }}</span>
+                <div
+                  v-if="hfAdvice"
+                  class="hf-card"
+                >
+                  <div
+                    v-if="hfInfo"
+                    class="text-muted small"
+                  >
+                    {{ hfInfo.repo }}: {{ hfInfo.architectures[0] || (hfInfo.ggufFiles.length ? 'GGUF' : 'unknown architecture') }}
+                    <template v-if="hfInfo.params">
+                      · {{ (hfInfo.params / 1e9).toFixed(1) }}B params · ~{{ memoryEstimateGiB(hfInfo.params, false) }} GiB in bf16
+                    </template>
+                    <template v-if="hfInfo.customCode">
+                      · custom code
+                    </template>
+                    <template v-if="hfInfo.license">
+                      · license {{ hfInfo.license }}
+                    </template>
+                  </div>
+                  <p :class="hfAdvice.engine ? '' : 'text-warning'">
+                    {{ hfAdvice.reason }}
+                  </p>
+                  <p
+                    v-for="w in hfAdvice.warnings"
+                    :key="w"
+                    class="text-muted small"
+                  >
+                    {{ w }}
+                  </p>
+                  <button
+                    v-if="hfAdvice.engine && (hfAdvice.engine !== form.engine || (hfAdvice.repo && hfAdvice.repo !== form.repoId))"
+                    type="button"
+                    class="btn btn-sm role-primary"
+                    @click="useAdvice"
+                  >
+                    Use {{ ENGINES.find(e => e.value === hfAdvice!.engine)?.label }}{{ hfAdvice.repo && hfAdvice.repo !== form.repoId ? ` with ${ hfAdvice.repo }` : '' }}{{ hfAdvice.quant ? ` (${ hfAdvice.quant })` : '' }}
+                  </button>
+                  <span
+                    v-else-if="hfAdvice.engine"
+                    class="text-success small"
+                  >Ready to deploy with {{ ENGINES.find(e => e.value === form.engine)?.label }}.</span>
+                </div>
+              </div>
+              <div
+                v-else-if="form.source === 'fileset'"
+                class="form-grid"
+              >
+                <LabeledInput
+                  v-model:value="fsName"
+                  label="Fileset"
+                  placeholder="qwen05-geeko"
+                />
+                <LabeledInput
+                  v-model:value="fsFile"
+                  label="GGUF file"
+                  placeholder="model.gguf"
+                />
               </div>
               <div
                 v-else-if="form.source === 'github'"
@@ -603,7 +763,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                   v-model:value.number="form.gpu"
                   type="number"
                   :label="`GPUs (${ gpuCount } allocatable)`"
-                  :min="isOllama ? 0 : 1"
+                  :min="cpuEngine ? 0 : 1"
                   :max="gpuCount"
                 />
               </div>
@@ -621,16 +781,16 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
                     v-if="!needsImage"
                     v-model:value="form.imageName"
                     label="Image override"
-                    :placeholder="isOllama ? OLLAMA_IMAGE.name : 'Helix default for vLLM'"
+                    :placeholder="isOllama ? OLLAMA_IMAGE.name : labImage ? labImage.name : 'Helix default for vLLM'"
                   />
                   <LabeledInput
                     v-if="!needsImage"
                     v-model:value="form.imageTag"
                     label="Image tag override"
-                    :placeholder="isOllama ? OLLAMA_IMAGE.tag : ''"
+                    :placeholder="isOllama ? OLLAMA_IMAGE.tag : labImage ? labImage.tag : ''"
                   />
                   <label
-                    v-if="!isOllama"
+                    v-if="!cpuEngine"
                     class="checkbox-row"
                   >
                     <input
@@ -708,7 +868,7 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
               <button
                 v-if="detail.status === 'READY'"
                 class="btn role-primary"
-                :disabled="!!ollamaName(config) && !ollamaEntity"
+                :disabled="(!!ollamaName(config) || !!servedName(config)) && !ollamaEntity"
                 type="button"
                 @click="chat"
               >
@@ -893,6 +1053,8 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
   &.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 }
 
+.hf-card { margin-top: 8px; padding: 8px 12px; border-left: 3px solid var(--primary); background: var(--box-bg); p { margin: 4px 0; } }
+.quant { display: flex; flex-direction: column; gap: 4px; }
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

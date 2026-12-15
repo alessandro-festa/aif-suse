@@ -5,6 +5,7 @@ import { Banner }       from '@components/Banner';
 import { BadgeState }   from '@components/BadgeState';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import HelixContextBar from '../../components/helix/HelixContextBar.vue';
+import LabFineTuning from '../../components/helix/LabFineTuning.vue';
 import { helixInstanceKey, isTerminalJobStatus } from '../../services/helix/helix-client';
 import { toEntityName } from '../../services/helix/models';
 import type { EvalJobStatus, JobLogPage } from '../../services/helix/evaluations';
@@ -338,6 +339,11 @@ watch(() => `${ selected.value ? helixInstanceKey(selected.value) : '' }|${ work
 
         <!-- ── List ─────────────────────────────────────────────────────── -->
         <template v-if="view === 'list'">
+          <LabFineTuning
+            v-if="noGpu && selected"
+            :inst="selected"
+            :workspace="workspace"
+          />
           <div class="toolbar mb-10">
             <p class="text-muted">
               Fine-tune a base model on your own examples with LoRA or full-weight training. The result is a new model you can chat with and evaluate.
