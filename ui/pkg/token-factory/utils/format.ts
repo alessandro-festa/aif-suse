@@ -37,4 +37,4 @@ export const shortDay = (date: string): string => new Date(`${ date }T00:00:00Z`
 
 // AIWorkload phase → Rancher BadgeState colour and icon (same mapping as aif-ui).
 export const phaseColor = (p: string): string => (p === 'Running' ? 'bg-success' : p === 'Failed' ? 'bg-error' : p === 'Degraded' ? 'bg-warning' : 'bg-info');
-export const phaseIcon = (p: string): string => (p === 'Running' ? 'icon-checkmark' : p === 'Failed' ? 'icon-x' : p === 'Degraded' ? 'icon-warning' : 'icon-info');
+export const phaseIcon = (p: string): string => (p === 'Running' ? 'icon-checkmark' : p === 'Failed' ? 'icon-x' : p === 'Degraded' ? 'icon-warning' : p === 'Deploying' ? 'icon-spinner icon-spin' : 'icon-info');

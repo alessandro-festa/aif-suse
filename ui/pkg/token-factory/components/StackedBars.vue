@@ -7,7 +7,8 @@ import { computed, ref } from 'vue';
 import type { Day } from '../services/token-factory';
 import { fmtInt, fmtMoney, fmtTokens, shortDay } from '../utils/format';
 
-const props = defineProps<{ days: Day[] }>();
+const props = withDefaults(defineProps<{ days: Day[]; label?:(d: string) => string; title?: string }>(), { label: undefined, title: 'Daily input and output tokens' });
+const fmtLabel = (d: string) => (props.label ? props.label(d) : shortDay(d));
 const showTable = ref(false);
 const hover = ref<number | null>(null);
 
@@ -77,7 +78,7 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
       <svg
         :viewBox="`0 0 ${ W } ${ H }`"
         role="img"
-        aria-label="Daily input and output tokens"
+        :aria-label="title"
         @mouseleave="hover = null"
       >
         <g
@@ -118,7 +119,7 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
             :y="H - 8"
             class="axis"
             text-anchor="middle"
-          >{{ shortDay(b.d.date) }}</text>
+          >{{ fmtLabel(b.d.date) }}</text>
           <rect
             :x="PAD_L + i * slot"
             :y="PAD_T"
@@ -135,7 +136,7 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
         :style="{ left: `${ ((tip.x + barW / 2) / W) * 100 }%`, top: `${ (Math.max(tip.top, 40) / H) * 100 }%` }"
       >
         <div class="tt-date">
-          {{ shortDay(tip.d.date) }}
+          {{ fmtLabel(tip.d.date) }}
         </div>
         <div><i class="swatch in" /> Input <b>{{ fmtInt(tip.d.promptTokens) }}</b></div>
         <div><i class="swatch out" /> Output <b>{{ fmtInt(tip.d.completionTokens) }}</b></div>
@@ -167,7 +168,7 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
           v-for="d in [...days].reverse()"
           :key="d.date"
         >
-          <td>{{ shortDay(d.date) }}</td><td class="num">
+          <td>{{ fmtLabel(d.date) }}</td><td class="num">
             {{ fmtInt(d.promptTokens) }}
           </td><td class="num">
             {{ fmtInt(d.completionTokens) }}

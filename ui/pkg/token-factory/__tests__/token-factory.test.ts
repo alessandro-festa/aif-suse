@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   hashAccessCode, newAccessCode, loadFactoryData, createTenant, ratedCost, setTenantOfferings, publishOffering, unpublishOffering,
-  registerCatalogEntry, unregisterCatalogEntry, type Factory, type Offering, type CatalogEntry,
+  registerCatalogEntry, unregisterCatalogEntry, parseTiers, sortTiers, changeTenantTier, TIERS, type Factory, type Offering, type CatalogEntry,
 } from '../services/token-factory';
 import { matchNgc, type NgcModel } from '../services/ngc';
 
@@ -48,7 +48,7 @@ describe('createTenant', () => {
       '/team/list': () => [],
       '/team/new':  (req) => { body = req.data; return { team_id: 't1', team_alias: req.data.team_alias, metadata: req.data.metadata }; },
     });
-    const res = await createTenant(store, factory, { name: 'retail-bot', displayName: 'Retail', contact: '', defaultTier: 'nope', monthlyTokenCap: 1000, monthlyBudget: null });
+    const res = await createTenant(store, factory, { name: 'retail-bot', displayName: 'Retail', contact: '', defaultTier: 'Not A Tier!', monthlyTokenCap: 1000, monthlyBudget: null });
 
     expect(body.metadata.tf.accessCodeSha256).toBe(await hashAccessCode(res.accessCode));
     expect(JSON.stringify(body)).not.toContain(res.accessCode);
@@ -234,5 +234,49 @@ describe('matchNgc', () => {
 
   it('uses the explicit ngcResource when set', () => {
     expect(matchNgc(models, { ngcResource: 'nim/zai-org/glm-5', servedModel: 'nvidia/nemotron-3.5-lightning' })?.id).toBe('nim/zai-org/glm-5');
+  });
+});
+
+describe('tiers', () => {
+  it('parses tiers.json, dropping invalid or duplicate entries', () => {
+    const t = parseTiers(JSON.stringify([
+      { name: 'enterprise', rpm: 240, tpm: 400000, monthlyTokenCap: 1e9, monthlyBudget: 500, priorityClass: 'tf-interactive' },
+      { name: 'Bad Name', rpm: 1, tpm: 1 }, { name: 'zero', rpm: 0, tpm: 10 }, { name: 'enterprise', rpm: 1, tpm: 1 },
+      { name: 'free', rpm: 5, tpm: 1000, monthlyBudget: -1, priorityClass: 'nope' },
+    ]));
+
+    expect(t.map(x => x.name)).toEqual(['enterprise', 'free']);
+    expect(t[0]).toMatchObject({ monthlyTokenCap: 1e9, monthlyBudget: 500 });
+    expect(t[1]).toMatchObject({ monthlyTokenCap: 0, monthlyBudget: null, priorityClass: 'tf-standard' });
+  });
+
+  it('falls back to the defaults on an empty or broken list', () => {
+    expect(parseTiers('not json')).toEqual(TIERS);
+    expect(parseTiers('[]')).toEqual(TIERS);
+  });
+
+  it('orders plans by monthly cap, no cap last', () => {
+    const t = sortTiers([...TIERS, { ...TIERS[0], name: 'unlimited', monthlyTokenCap: 0 }, { ...TIERS[0], name: 'enterprise', monthlyTokenCap: 1e9 }]);
+
+    expect(t.map(x => x.name)).toEqual(['batch', 'standard', 'interactive', 'enterprise', 'unlimited']);
+  });
+
+  it('moves a tenant: team cap, budget and tier, then the tier limits on its keys', async () => {
+    const team = { team_id: 't1', metadata: { tf: { tenant: true, defaultTier: 'standard', monthlyTokenCap: 1e8, rates: { m: { inputPerM: 1, outputPerM: 2 } } } } };
+    const updates: any[] = [];
+    const store = fakeStore({
+      '/team/info':   () => ({ team_info: JSON.parse(JSON.stringify(team)) }),
+      '/team/update': (req) => { updates.push(req.data); return {}; },
+      '/key/list':    () => ({ keys: [{ token: 'h1', team_id: 't1', metadata: { tf_tier: 'standard' } }, { token: 'h2', team_id: 'other' }] }),
+      '/key/info':    () => ({ info: { metadata: { tf_tier: 'standard', tf_created_by: 'portal' } } }),
+      '/key/update':  (req) => { updates.push(req.data); return {}; },
+    });
+    const tier = { name: 'enterprise', rpm: 240, tpm: 400000, monthlyTokenCap: 1e9, monthlyBudget: 500, priorityClass: 'tf-interactive' };
+    const n = await changeTenantTier(store, factory, 't1', { tier, monthlyTokenCap: 1e9, monthlyBudget: 500, applyToKeys: true });
+
+    expect(n).toBe(1);
+    expect(updates[0]).toMatchObject({ team_id: 't1', max_budget: 500, budget_duration: '1mo' });
+    expect(updates[0].metadata.tf).toMatchObject({ defaultTier: 'enterprise', monthlyTokenCap: 1e9, rates: { m: { inputPerM: 1, outputPerM: 2 } } });
+    expect(updates[1]).toEqual({ key: 'h1', rpm_limit: 240, tpm_limit: 400000, metadata: { tf_tier: 'enterprise', tf_created_by: 'portal' } });
   });
 });

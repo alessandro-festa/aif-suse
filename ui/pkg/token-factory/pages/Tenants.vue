@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Every tenant across all factories: consumption, cap status and suspension at a glance.
-// Management actions live on the factory page (click a row).
+// Management actions (tier, access code, suspension) live on the factory page (click a row).
 import {
   computed, getCurrentInstance, onMounted, ref
 } from 'vue';
@@ -62,7 +62,7 @@ onMounted(load);
       <div>
         <h1>Tenants</h1>
         <p class="text-muted sub">
-          All tenants of all factories. Open a tenant to manage its access code, keys and suspension in its factory.
+          All tenants of all factories. Open a tenant to change its tier, access code, keys or suspension in its factory.
         </p>
       </div>
       <button

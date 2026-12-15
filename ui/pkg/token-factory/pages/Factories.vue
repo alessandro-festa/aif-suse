@@ -1,10 +1,19 @@
 <script setup lang="ts">
 // Platform admin view: every Token Factory (AIWorkload of the tf-factory Blueprint) with its
 // status, endpoint, tenants and 30-day consumption.
-import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue';
+import {
+  computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref
+} from 'vue';
 import { Banner } from '@components/Banner';
+import { LabeledInput } from '@components/Form/LabeledInput';
+import LabeledSelect from '@shell/components/form/LabeledSelect';
+import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
-import { listFactories, loadFactorySummary, type Factory, type Totals } from '../services/token-factory';
+import StackedBars from '../components/StackedBars.vue';
+import {
+  listFactories, loadFactorySummary, loadLiveMinutes, createFactory, listClusters, FACTORY_NAME_RE,
+  type Factory, type Totals, type Day, type ClusterOption,
+} from '../services/token-factory';
 import { BadgeState } from '@components/BadgeState';
 import {
   fmtInt, fmtMoney, fmtTokens, phaseColor, phaseIcon
@@ -17,12 +26,12 @@ const store = vm.$store;
 const loading = ref(true);
 const error = ref('');
 const factories = ref<Factory[]>([]);
-const summaries = reactive<Record<string, { tenants: number; totals: Totals } | { error: string }>>({});
+const summaries = reactive<Record<string, { tenants: number; totals: Totals; daily: Day[] } | { error: string }>>({});
 
 const key = (f: Factory) => `${ f.cluster }/${ f.namespace }/${ f.name }`;
 
-async function load() {
-  loading.value = true;
+async function load(quiet = false) {
+  if (!quiet) loading.value = true;
   error.value = '';
   try {
     factories.value = await listFactories(store);
@@ -32,6 +41,11 @@ async function load() {
     loading.value = false;
   }
   await Promise.all(factories.value.map(async (f) => {
+    if (f.phase !== 'Running') {
+      summaries[key(f)] = { error: 'Deploying…' };
+
+      return;
+    }
     try {
       summaries[key(f)] = await loadFactorySummary(store, f);
     } catch (e: any) {
@@ -40,6 +54,7 @@ async function load() {
       summaries[key(f)] = { error: status === 403 ? 'No access to tf-credentials' : status === 503 || status === 502 ? 'Gateway not reachable' : 'Unavailable' };
     }
   }));
+  await loadLive();
 }
 
 const ok = (f: Factory) => {
@@ -62,12 +77,104 @@ const kpis = computed(() => {
   };
 });
 
+// Metering across every factory: per minute over the last hour (live), or per day over 30 days.
+const view = ref<'live' | 'daily'>('live');
+const live = reactive<Record<string, Day[]>>({});
+
+async function loadLive() {
+  await Promise.all(factories.value.filter(f => f.phase === 'Running').map(async (f) => {
+    try {
+      live[key(f)] = await loadLiveMinutes(store, f);
+    } catch {
+      delete live[key(f)];
+    }
+  }));
+}
+
+const minuteLabel = (d: string) => new Date(`${ d }:00Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+const daily = computed<Day[]>(() => {
+  const by = new Map<string, Day>();
+
+  for (const f of factories.value) {
+    for (const d of (view.value === 'live' ? live[key(f)] : ok(f)?.daily) || []) {
+      const p = by.get(d.date) || {
+        date: d.date, promptTokens: 0, completionTokens: 0, totalTokens: 0, requests: 0, failedRequests: 0, spend: 0
+      };
+
+      p.promptTokens += d.promptTokens;
+      p.completionTokens += d.completionTokens;
+      p.totalTokens += d.totalTokens;
+      p.requests += d.requests;
+      p.failedRequests += d.failedRequests;
+      p.spend += d.spend;
+      by.set(d.date, p);
+    }
+  }
+
+  return [...by.values()].sort((a, b) => a.date.localeCompare(b.date));
+});
+
+// Poll while a factory is deploying, so its status turns Running without a manual refresh.
+let timer: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+  let n = 0;
+
+  timer = setInterval(() => {
+    n++;
+    if (create.show) return;
+    if (factories.value.some(f => f.phase !== 'Running')) load(true);
+    else if (n % 3 === 0) {
+      load(true);
+    }
+  }, 5000);
+});
+onUnmounted(() => clearInterval(timer));
+
+// ---------- create factory ----------
+const clusters = ref<ClusterOption[]>([]);
+const create = reactive({
+  show: false, busy: false, error: '', form: { name: '', displayName: '', cluster: '', version: '0.1.0' },
+});
+const nameOk = computed(() => FACTORY_NAME_RE.test(create.form.name));
+
+async function openCreate() {
+  Object.assign(create, { show: true, busy: false, error: '' });
+  Object.assign(create.form, {
+    name: '', displayName: '', cluster: create.form.cluster, version: '0.1.0'
+  });
+  if (!clusters.value.length) {
+    try {
+      clusters.value = await listClusters(store);
+    } catch (e: any) {
+      create.error = e?.message || 'Cannot list clusters';
+    }
+  }
+  if (!create.form.cluster) create.form.cluster = factories.value[0]?.cluster || clusters.value[0]?.id || '';
+}
+
+async function submitCreate() {
+  if (!nameOk.value || !create.form.cluster) return;
+  create.busy = true;
+  create.error = '';
+  try {
+    await createFactory(store, { ...create.form, displayName: create.form.displayName.trim() });
+    create.show = false;
+    await load(true);
+  } catch (e: any) {
+    create.error = e?.message || e?.data?.message || 'Cannot create the factory';
+  } finally {
+    create.busy = false;
+  }
+}
+
 function open(f: Factory) {
   vm.$router.push({ name: routeName(PAGES.FACTORY), params: { cluster: BLANK_CLUSTER, namespace: f.namespace, name: f.name } });
 }
 
 
-onMounted(load);
+onMounted(() => load());
 </script>
 
 <template>
@@ -79,14 +186,23 @@ onMounted(load);
           Isolated, token-metered inference services. Each factory is a namespace with its own gateway, tenants, keys and usage.
         </p>
       </div>
-      <button
-        class="btn role-secondary"
-        type="button"
-        :disabled="loading"
-        @click="load"
-      >
-        Refresh
-      </button>
+      <div class="actions">
+        <button
+          class="btn role-secondary"
+          type="button"
+          :disabled="loading"
+          @click="load()"
+        >
+          Refresh
+        </button>
+        <button
+          class="btn role-primary"
+          type="button"
+          @click="openCreate"
+        >
+          Create factory
+        </button>
+      </div>
     </header>
 
     <Banner
@@ -132,9 +248,47 @@ onMounted(load);
           </div><div class="value">
             {{ fmtMoney(kpis.spend) }}
           </div><div class="foot">
-            at offering prices
+            at tenant rates
           </div>
         </div>
+      </div>
+
+      <div
+        v-if="factories.some(f => ok(f))"
+        class="box chart"
+      >
+        <div class="chart-head">
+          <h3>{{ view === 'live' ? 'Tokens per minute, last hour' : 'Tokens per day, last 30 days' }} · all factories</h3>
+          <div
+            class="seg"
+            role="radiogroup"
+            aria-label="Chart window"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="view === 'live'"
+              :class="{ on: view === 'live' }"
+              @click="view = 'live'"
+            >
+              Last hour
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="view === 'daily'"
+              :class="{ on: view === 'daily' }"
+              @click="view = 'daily'"
+            >
+              30 days
+            </button>
+          </div>
+        </div>
+        <StackedBars
+          :days="daily"
+          :label="view === 'live' ? minuteLabel : undefined"
+          :title="view === 'live' ? 'Input and output tokens per minute' : 'Daily input and output tokens'"
+        />
       </div>
 
       <div
@@ -143,8 +297,7 @@ onMounted(load);
       >
         <h3>No factories yet</h3>
         <p class="text-muted">
-          Deploy one from the <code>tf-factory</code> Blueprint (SUSE AI Factory → Blueprints, catalog “SUSE Token Factory”), or with
-          <code>hack/deploy-factory.sh</code> from the aif-tf repo.
+          Create one with <b>Create factory</b>, or deploy the <code>tf-factory</code> Blueprint (SUSE AI Factory → Blueprints).
         </p>
       </div>
 
@@ -233,6 +386,64 @@ onMounted(load);
         </tbody>
       </table>
     </template>
+
+    <AppModal
+      v-if="create.show"
+      :click-to-close="!create.busy"
+      :width="560"
+      @close="create.show = false"
+    >
+      <div class="modal-body">
+        <h3>Create factory</h3>
+        <p class="text-muted">
+          Deploys the <code>tf-factory</code> Blueprint into its own namespace: a token-metered gateway (LiteLLM) with its
+          database, wired to the shared NVIDIA NIM pool. Credentials are generated and stored in the namespace.
+        </p>
+        <Banner
+          v-if="create.error"
+          color="error"
+        >
+          {{ create.error }}
+        </Banner>
+        <div class="form">
+          <LabeledInput
+            v-model:value="create.form.name"
+            label="Name"
+            placeholder="acme-retail"
+            required
+            :sub-label="create.form.name && !nameOk ? 'Lowercase letters, digits and -, up to 20 characters' : `Namespace tf-${ create.form.name || '<name>' }`"
+          />
+          <LabeledInput
+            v-model:value="create.form.displayName"
+            label="Display name"
+            placeholder="ACME Retail"
+          />
+          <LabeledSelect
+            v-model:value="create.form.cluster"
+            label="Cluster"
+            :options="clusters.map(c => ({ label: c.name, value: c.id }))"
+          />
+        </div>
+        <div class="modal-buttons">
+          <button
+            class="btn role-secondary"
+            type="button"
+            :disabled="create.busy"
+            @click="create.show = false"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn role-primary"
+            type="button"
+            :disabled="create.busy || !nameOk || !create.form.cluster"
+            @click="submitCreate"
+          >
+            {{ create.busy ? 'Creating…' : 'Create' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
   </div>
 </template>
 
@@ -252,4 +463,15 @@ onMounted(load);
 .small { font-size: 12px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .empty { padding: 30px; text-align: center; }
+.actions { display: flex; gap: 10px; }
+.chart { margin-bottom: 20px; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.chart-head h3 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 6px 12px; cursor: pointer; color: var(--body-text); font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: var(--primary); color: var(--primary-text, #fff); }
+.modal-body { padding: 20px 24px; }
+.form { display: flex; flex-direction: column; gap: 26px; margin: 14px 0 6px; }
+.modal-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 32px; }
 </style>

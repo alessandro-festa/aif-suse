@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// One factory, as its Factory Admin sees it: tenants (create, access codes, suspend, delete,
-// cap tracking), usage (daily tokens, by tenant / model / key), keys and offerings.
+// One factory, as its Factory Admin sees it: tenants (create, access codes, tier changes, suspend,
+// delete, cap tracking), usage (daily tokens, by tenant / model / key), keys, tiers and offerings.
 import { computed, getCurrentInstance, onMounted, reactive, ref, watch } from 'vue';
 import { Banner } from '@components/Banner';
 import { BadgeState } from '@components/BadgeState';
@@ -12,9 +12,9 @@ import StackedBars from '../components/StackedBars.vue';
 import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
 import {
-  TIERS, TENANT_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
-  deleteTenant, revokeKey, setTenantOfferings, unpublishOffering,
-  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate,
+  TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
+  deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
+  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier,
 } from '../services/token-factory';
 import {
   fmtAgo, fmtDate, fmtInt, fmtMoney, fmtPrice, fmtTokens, phaseColor, phaseIcon
@@ -24,13 +24,15 @@ import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 const vm = getCurrentInstance()!.proxy as any;
 const store = vm.$store;
 
-type TabId = 'tenants' | 'usage' | 'keys' | 'models';
+type TabId = 'tenants' | 'usage' | 'keys' | 'tiers' | 'models';
 const TABS: { id: TabId; label: string }[] = [
-  { id: 'tenants', label: 'Tenants' }, { id: 'usage', label: 'Usage' }, { id: 'keys', label: 'API keys' }, { id: 'models', label: 'Offerings' },
+  { id: 'tenants', label: 'Tenants' }, { id: 'usage', label: 'Usage' }, { id: 'keys', label: 'API keys' }, { id: 'tiers', label: 'Tiers' },
+  { id: 'models', label: 'Offerings' },
 ];
 
 const factory = ref<Factory | null>(null);
 const data = ref<FactoryData | null>(null);
+const tiers = ref<Tier[]>([]);
 const loading = ref(true);
 const refreshing = ref(false);
 const error = ref('');
@@ -60,7 +62,10 @@ async function load(initial = false) {
       factory.value = all.find(f => f.namespace === namespace && f.name === name) || null;
       if (!factory.value) throw new Error(`Factory ${ namespace }/${ name } not found`);
     }
-    data.value = await loadFactoryData(store, factory.value, days.value);
+    const [d, t] = await Promise.all([loadFactoryData(store, factory.value, days.value), loadTiers(store, factory.value)]);
+
+    data.value = d;
+    tiers.value = t;
   } catch (e: any) {
     error.value = errMsg(e, 'Cannot load factory data');
   } finally {
@@ -76,19 +81,115 @@ const tenantById = computed(() => new Map((data.value?.tenants || []).map(t => [
 const selectedTenant = computed(() => (selected.value ? tenantById.value.get(selected.value) || null : null));
 const keysOf = (teamId: string) => (data.value?.keys || []).filter(k => k.teamId === teamId);
 const maxSlice = (s: Slice[]) => Math.max(1, ...s.map(x => x.totalTokens));
-const tierOf = (name: string) => TIERS.find(t => t.name === name);
+const priceOk = (v: string) => v.trim() === '' || (Number.isFinite(Number(v)) && Number(v) >= 0);
+const tierOf = (name: string) => tiers.value.find(t => t.name === name);
+const capLabel = (cap: number) => (cap > 0 ? `${ fmtTokens(cap) } tokens/month` : 'no cap');
+const tenantsOnTier = (name: string) => (data.value?.tenants || []).filter(t => t.defaultTier === name).length;
+/** A tenant whose cap differs from its tier's has a custom cap. */
+const customCap = (t: TenantRow) => { const tier = tierOf(t.defaultTier);
+
+  return !!tier && tier.monthlyTokenCap !== t.monthlyTokenCap; };
 
 // ---------- create tenant ----------
 const create = reactive({
   show: false, busy: false, error: '', code: '', portalName: '',
-  form: { name: '', displayName: '', contact: '', defaultTier: 'standard', cap: '1000000', budget: '' },
+  form: { name: '', displayName: '', contact: '', defaultTier: 'standard', cap: '0', budget: '' },
 });
-const tierOptions = TIERS.map(t => ({ label: `${ t.name } · ${ t.rpm } req/min, ${ fmtInt(t.tpm) } tok/min`, value: t.name }));
+const tierOptions = computed(() => tiers.value.map(t => ({ label: `${ t.name } · ${ capLabel(t.monthlyTokenCap) } · ${ t.rpm } req/min`, value: t.name })));
 const nameValid = computed(() => TENANT_NAME_RE.test(create.form.name));
 
+function tierDefaults(name: string) {
+  const t = tierOf(name);
+
+  return { cap: String(t?.monthlyTokenCap ?? 0), budget: t?.monthlyBudget ? String(t.monthlyBudget) : '' };
+}
+
+watch(() => create.form.defaultTier, (name) => {
+  if (create.show) Object.assign(create.form, tierDefaults(name));
+});
+
 function openCreate() {
+  const first = tierOf('standard')?.name || tiers.value[0]?.name || 'standard';
+
   Object.assign(create, { show: true, busy: false, error: '', code: '', portalName: '' });
-  Object.assign(create.form, { name: '', displayName: '', contact: '', defaultTier: 'standard', cap: '1000000', budget: '' });
+  Object.assign(create.form, { name: '', displayName: '', contact: '', defaultTier: first, ...tierDefaults(first) });
+}
+
+// ---------- change a tenant's tier ----------
+const move = reactive<{ tenant: TenantRow | null; busy: boolean; error: string; form: { tier: string; cap: string; budget: string; applyKeys: boolean } }>({
+  tenant: null, busy: false, error: '', form: { tier: '', cap: '', budget: '', applyKeys: true },
+});
+
+function openMove(t: TenantRow) {
+  const next = tiers.value.find(x => x.monthlyTokenCap === 0 || x.monthlyTokenCap > t.monthlyTokenCap) || tierOf(t.defaultTier) || tiers.value[0];
+
+  Object.assign(move, { tenant: t, busy: false, error: '' });
+  Object.assign(move.form, { tier: next?.name || '', ...tierDefaults(next?.name || ''), applyKeys: true });
+}
+
+function pickTier(name: string) {
+  Object.assign(move.form, { tier: name, ...tierDefaults(name) });
+}
+
+const moveValid = computed(() => !!tierOf(move.form.tier) && /^\d+$/.test(move.form.cap.trim()) && priceOk(move.form.budget));
+
+async function submitMove() {
+  const f = factory.value, t = move.tenant, tier = tierOf(move.form.tier);
+
+  if (!f || !t || !tier || !moveValid.value) return;
+  move.busy = true;
+  move.error = '';
+  try {
+    const n = await changeTenantTier(store, f, t.id, {
+      tier, monthlyTokenCap: Number(move.form.cap), monthlyBudget: Number(move.form.budget) || null, applyToKeys: move.form.applyKeys,
+    });
+
+    notice.value = `${ t.displayName } is now on tier ${ tier.name } (${ capLabel(Number(move.form.cap)) })${ move.form.applyKeys ? `; ${ n } key(s) updated` : '' }.`;
+    move.tenant = null;
+    await load();
+  } catch (e: any) {
+    move.error = errMsg(e, 'Cannot change the tier');
+  } finally {
+    move.busy = false;
+  }
+}
+
+// ---------- tiers (create / edit / delete) ----------
+const tierEdit = reactive<{ show: boolean; isNew: boolean; busy: boolean; error: string; form: { name: string; rpm: string; tpm: string; cap: string; budget: string } }>({
+  show: false, isNew: true, busy: false, error: '', form: { name: '', rpm: '', tpm: '', cap: '', budget: '' },
+});
+
+function openTier(t?: Tier) {
+  Object.assign(tierEdit, { show: true, isNew: !t, busy: false, error: '' });
+  Object.assign(tierEdit.form, t ? { name: t.name, rpm: String(t.rpm), tpm: String(t.tpm), cap: String(t.monthlyTokenCap), budget: t.monthlyBudget ? String(t.monthlyBudget) : '' } : { name: '', rpm: '120', tpm: '200000', cap: '500000000', budget: '' });
+}
+
+const intOk = (v: string, min = 1) => /^\d+$/.test(v.trim()) && Number(v) >= min;
+const tierFormValid = computed(() => TIER_NAME_RE.test(tierEdit.form.name) && intOk(tierEdit.form.rpm) && intOk(tierEdit.form.tpm) &&
+  intOk(tierEdit.form.cap, 0) && priceOk(tierEdit.form.budget) && (!tierEdit.isNew || !tierOf(tierEdit.form.name)));
+
+async function submitTier() {
+  const f = factory.value;
+
+  if (!f || !tierFormValid.value) return;
+  const prev = tierOf(tierEdit.form.name);
+  const t: Tier = {
+    name: tierEdit.form.name, rpm: Number(tierEdit.form.rpm), tpm: Number(tierEdit.form.tpm), monthlyTokenCap: Number(tierEdit.form.cap),
+    monthlyBudget: Number(tierEdit.form.budget) || null, priorityClass: prev?.priorityClass || (Number(tierEdit.form.rpm) >= 60 ? 'tf-interactive' : 'tf-standard'),
+  };
+
+  tierEdit.busy = true;
+  tierEdit.error = '';
+  try {
+    await saveTiers(store, f, sortTiers([...tiers.value.filter(x => x.name !== t.name), t]));
+    notice.value = `Tier ${ t.name } ${ tierEdit.isNew ? 'created' : 'saved' }. Existing tenants keep their limits until you change their tier.`;
+    tierEdit.show = false;
+    tiers.value = await loadTiers(store, f);
+  } catch (e: any) {
+    tierEdit.error = errMsg(e, 'Cannot save the tier');
+  } finally {
+    tierEdit.busy = false;
+  }
 }
 
 async function submitCreate() {
@@ -139,7 +240,6 @@ watch([selectedTenant, () => data.value?.offerings], ([t]) => {
   if (t && !rates.busy) initRates(t as TenantRow);
 }, { immediate: true });
 
-const priceOk = (v: string) => v.trim() === '' || (Number.isFinite(Number(v)) && Number(v) >= 0);
 const ratesValid = computed(() => Object.values(rates.rows).every(r => priceOk(r.input) && priceOk(r.output)) &&
   (rates.all || Object.values(rates.rows).some(r => r.allowed)));
 
@@ -180,7 +280,7 @@ async function saveRates() {
 }
 
 // ---------- confirm-type actions ----------
-type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke' | 'unpublish'; tenant?: TenantRow; key?: ApiKey; offering?: Offering };
+type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke' | 'unpublish' | 'deleteTier'; tenant?: TenantRow; key?: ApiKey; offering?: Offering; tier?: Tier };
 const confirm = reactive<{ action: Action | null; busy: boolean; error: string; code: string }>({ action: null, busy: false, error: '', code: '' });
 
 const confirmText = computed(() => {
@@ -194,6 +294,7 @@ const confirmText = computed(() => {
   case 'suspend': return { title: 'Suspend tenant', body: `All API keys of ${ t } are rejected until the tenant is resumed. Usage history is kept.`, button: 'Suspend', danger: true };
   case 'resume': return { title: 'Resume tenant', body: `The API keys of ${ t } work again.`, button: 'Resume', danger: false };
   case 'delete': return { title: 'Delete tenant', body: `Deletes ${ t } and all of its API keys. Applications using them get 401 at once. Spend logs are kept for chargeback.`, button: 'Delete tenant', danger: true };
+  case 'deleteTier': return { title: 'Delete tier', body: `Removes tier “${ a.tier?.name }”. No tenant uses it; keys created with it keep their limits.`, button: 'Delete tier', danger: true };
   case 'unpublish': return { title: 'Unpublish offering', body: `Removes “${ a.offering?.id }” from this factory now. Tenants calling it get an error; their keys keep working for other offerings. The catalog entry is kept.`, button: 'Unpublish', danger: true };
   case 'revoke': return { title: 'Revoke API key', body: `Revokes “${ a.key?.alias || a.key?.keyName }” of ${ tenantById.value.get(a.key?.teamId || '')?.displayName || 'this tenant' }. Requests with it fail within the gateway cache TTL (30 s).`, button: 'Revoke key', danger: true };
   }
@@ -226,6 +327,7 @@ async function runConfirm() {
     }
     if (a.kind === 'revoke' && a.key) await revokeKey(store, f, a.key.token);
     if (a.kind === 'unpublish' && a.offering) await unpublishOffering(store, f, a.offering);
+    if (a.kind === 'deleteTier' && a.tier) await saveTiers(store, f, tiers.value.filter(x => x.name !== a.tier?.name));
     notice.value = `${ confirmText.value.button }: done.`;
     confirm.action = null;
     await load();
@@ -448,10 +550,10 @@ function back() {
                       :class="t.defaultTier"
                     >{{ t.defaultTier }}</span>
                     <div
-                      v-if="Object.keys(t.rates).length || t.allowedModels.length"
+                      v-if="customCap(t) || Object.keys(t.rates).length || t.allowedModels.length"
                       class="text-muted small"
                     >
-                      {{ [Object.keys(t.rates).length ? 'custom rates' : '', t.allowedModels.length ? `${ t.allowedModels.length } offering(s)` : ''].filter(Boolean).join(' · ') }}
+                      {{ [customCap(t) ? 'custom cap' : '', Object.keys(t.rates).length ? 'custom rates' : '', t.allowedModels.length ? `${ t.allowedModels.length } offering(s)` : ''].filter(Boolean).join(' · ') }}
                     </div>
                   </td>
                   <td class="num">
@@ -482,6 +584,13 @@ function back() {
                     ><span aria-hidden="true">●</span> Active</span>
                   </td>
                   <td class="num row-actions">
+                    <button
+                      class="btn btn-sm role-link"
+                      type="button"
+                      @click="openMove(t)"
+                    >
+                      Change tier
+                    </button>
                     <button
                       class="btn btn-sm role-link"
                       type="button"
@@ -877,12 +986,87 @@ function back() {
               </tr>
             </tbody>
           </table>
+        </section>
+
+        <!-- Tiers -->
+        <section v-if="tab === 'tiers'">
+          <div class="tiers-head">
+            <p class="text-muted">
+              A tier is a tenant's plan: rate limits for each of its API keys, and the tenant's monthly token cap and budget.
+              Create tiers at any time; move a tenant to another tier from its row in Tenants.
+            </p>
+            <button
+              class="btn role-primary"
+              type="button"
+              @click="openTier()"
+            >
+              Create tier
+            </button>
+          </div>
+          <table class="sortable-table tf-table">
+            <thead>
+              <tr>
+                <th>Tier</th><th class="num">
+                  Requests / min · per key
+                </th><th class="num">
+                  Tokens / min · per key
+                </th><th class="num">
+                  Monthly token cap
+                </th><th class="num">
+                  Monthly budget
+                </th><th class="num">
+                  Tenants
+                </th><th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="t in tiers"
+                :key="t.name"
+              >
+                <td><span
+                  class="tier"
+                  :class="t.name"
+                >{{ t.name }}</span></td>
+                <td class="num">
+                  {{ fmtInt(t.rpm) }}
+                </td>
+                <td class="num">
+                  {{ fmtInt(t.tpm) }}
+                </td>
+                <td class="num">
+                  {{ t.monthlyTokenCap ? fmtTokens(t.monthlyTokenCap) : 'no cap' }}
+                </td>
+                <td class="num">
+                  {{ t.monthlyBudget ? fmtMoney(t.monthlyBudget) : '—' }}
+                </td>
+                <td class="num">
+                  {{ tenantsOnTier(t.name) }}
+                </td>
+                <td class="num row-actions">
+                  <button
+                    class="btn btn-sm role-link"
+                    type="button"
+                    @click="openTier(t)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    class="btn btn-sm role-link danger"
+                    type="button"
+                    :disabled="tenantsOnTier(t.name) > 0 || tiers.length < 2"
+                    :title="tenantsOnTier(t.name) ? 'Move its tenants to another tier first' : ''"
+                    @click="ask({ kind: 'deleteTier', tier: t })"
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
           <p class="text-muted small mt-10">
-            Tier limits: <span
-              v-for="t in TIERS"
-              :key="t.name"
-              class="mr-10"
-            ><b>{{ t.name }}</b> {{ t.rpm }} req/min · {{ fmtInt(t.tpm) }} tok/min</span>
+            Rate limits are enforced per key by the gateway; the monthly budget is the gateway's team budget. Token caps raise
+            “near cap” and “over cap” in Tenants. Stored in ConfigMap <code>tf-tiers</code> of this factory.
           </p>
         </section>
       </template>
@@ -981,6 +1165,158 @@ function back() {
       </div>
     </AppModal>
 
+    <!-- Change tier -->
+    <AppModal
+      v-if="move.tenant"
+      :click-to-close="!move.busy"
+      :width="760"
+      @close="move.tenant = null"
+    >
+      <div class="modal-body">
+        <h3>Change tier · {{ move.tenant.displayName }}</h3>
+        <p class="text-muted">
+          Now on <b>{{ move.tenant.defaultTier }}</b>: {{ fmtTokens(move.tenant.monthToDate) }} used this month of
+          {{ move.tenant.monthlyTokenCap ? fmtTokens(move.tenant.monthlyTokenCap) : 'no cap' }}, projected {{ fmtTokens(move.tenant.projected) }}.
+        </p>
+        <Banner
+          v-if="move.error"
+          color="error"
+        >
+          {{ move.error }}
+        </Banner>
+        <div
+          class="tier-pick"
+          role="radiogroup"
+          aria-label="Tier"
+        >
+          <button
+            v-for="t in tiers"
+            :key="t.name"
+            type="button"
+            role="radio"
+            class="tier-card"
+            :class="{ on: move.form.tier === t.name }"
+            :aria-checked="move.form.tier === t.name"
+            @click="pickTier(t.name)"
+          >
+            <span class="tc-name">{{ t.name }}<span
+              v-if="t.name === move.tenant.defaultTier"
+              class="tc-now"
+            >current</span></span>
+            <span class="tc-cap">{{ t.monthlyTokenCap ? fmtTokens(t.monthlyTokenCap) : 'No cap' }}<small> / month</small></span>
+            <span class="tc-lim">{{ fmtInt(t.rpm) }} req/min · {{ fmtTokens(t.tpm) }} tok/min per key</span>
+          </button>
+        </div>
+        <div class="row2 mt-10">
+          <LabeledInput
+            v-model:value="move.form.cap"
+            label="Monthly token cap"
+            type="integer"
+            sub-label="From the tier; edit for a custom cap"
+          />
+          <LabeledInput
+            v-model:value="move.form.budget"
+            label="Monthly budget (USD)"
+            placeholder="none"
+            sub-label="Enforced by the gateway"
+          />
+        </div>
+        <label class="all-toggle apply-keys"><input
+          v-model="move.form.applyKeys"
+          type="checkbox"
+        > Apply the tier's rate limits to the tenant's {{ move.tenant.keyCount }} existing key(s)</label>
+        <div class="modal-buttons">
+          <button
+            class="btn role-secondary"
+            type="button"
+            :disabled="move.busy"
+            @click="move.tenant = null"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn role-primary"
+            type="button"
+            :disabled="move.busy || !moveValid"
+            @click="submitMove"
+          >
+            {{ move.busy ? 'Applying…' : 'Apply' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
+    <!-- Create / edit tier -->
+    <AppModal
+      v-if="tierEdit.show"
+      :click-to-close="!tierEdit.busy"
+      :width="560"
+      @close="tierEdit.show = false"
+    >
+      <div class="modal-body">
+        <h3>{{ tierEdit.isNew ? 'Create tier' : `Edit tier ${ tierEdit.form.name }` }}</h3>
+        <Banner
+          v-if="tierEdit.error"
+          color="error"
+        >
+          {{ tierEdit.error }}
+        </Banner>
+        <div class="form">
+          <LabeledInput
+            v-model:value="tierEdit.form.name"
+            label="Name"
+            placeholder="enterprise"
+            :disabled="!tierEdit.isNew"
+            required
+            :sub-label="tierEdit.isNew && tierEdit.form.name && !TIER_NAME_RE.test(tierEdit.form.name) ? 'Lowercase letters, digits and -, up to 24 characters' : tierEdit.isNew && tierOf(tierEdit.form.name) ? 'A tier with this name exists' : ''"
+          />
+          <div class="row2">
+            <LabeledInput
+              v-model:value="tierEdit.form.rpm"
+              label="Requests / min per key"
+              type="integer"
+            />
+            <LabeledInput
+              v-model:value="tierEdit.form.tpm"
+              label="Tokens / min per key"
+              type="integer"
+            />
+          </div>
+          <div class="row2">
+            <LabeledInput
+              v-model:value="tierEdit.form.cap"
+              label="Monthly token cap"
+              type="integer"
+              sub-label="Per tenant. 0 = no cap"
+            />
+            <LabeledInput
+              v-model:value="tierEdit.form.budget"
+              label="Monthly budget (USD)"
+              placeholder="none"
+            />
+          </div>
+        </div>
+        <div class="modal-buttons">
+          <button
+            class="btn role-secondary"
+            type="button"
+            :disabled="tierEdit.busy"
+            @click="tierEdit.show = false"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn role-primary"
+            type="button"
+            :disabled="tierEdit.busy || !tierFormValid"
+            @click="submitTier"
+          >
+            {{ tierEdit.busy ? 'Saving…' : tierEdit.isNew ? 'Create tier' : 'Save' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
     <!-- Confirm -->
     <AppModal
       v-if="confirm.action"
@@ -1050,6 +1386,19 @@ function back() {
 .rates-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; margin-top: 8px; }
 .rates-foot .text-muted { flex: 1; }
 
+.tiers-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 12px; }
+.tiers-head p { max-width: 820px; margin: 0; }
+.tier-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+.apply-keys { display: flex; margin-top: 26px; }
+.tier-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left; cursor: pointer;
+  min-width: 0; white-space: normal; line-height: 1.3;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--body-bg); color: var(--body-text); }
+.tier-card.on { border: 2px solid var(--primary); padding: 11px 13px; background: var(--box-bg); }
+.tc-name { font-weight: 600; text-transform: capitalize; display: flex; gap: 8px; align-items: center; }
+.tc-now { font-size: 11px; font-weight: 500; text-transform: none; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }
+.tc-cap { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tc-cap small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.tc-lim { font-size: 12px; color: var(--muted); }
 .crumbs { margin-bottom: 6px; font-size: 13px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
 .page-header h1 { display: flex; align-items: center; }

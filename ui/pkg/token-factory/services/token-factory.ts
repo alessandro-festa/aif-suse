@@ -23,14 +23,69 @@ const REQUEST_TIMEOUT = 20000;
 
 // ---------- types ----------
 
-export interface Tier { name: string; rpm: number; tpm: number; priorityClass: string }
+/**
+ * A tier is a tenant's plan: the rate limits of each of its keys (RPM/TPM, enforced by the
+ * gateway) and the tenant's monthly token cap and budget. Tiers are per factory, kept in the
+ * ConfigMap tf-tiers (data["tiers.json"]) in the factory namespace; tf-api reads the same file.
+ */
+export interface Tier {
+  name:            string;
+  rpm:             number;
+  tpm:             number;
+  /** Tokens per calendar month for the tenant; 0 = no cap. */
+  monthlyTokenCap: number;
+  /** USD per month, enforced by the gateway as the team budget; null = none. */
+  monthlyBudget:   number | null;
+  priorityClass:   string;
+}
 
-// Alpha defaults, identical to tf-api internal/tenant.Tiers.
+// Defaults for a new factory, identical to tf-api internal/tenant.DefaultTiers.
 export const TIERS: Tier[] = [
-  { name: 'interactive', rpm: 60, tpm: 100000, priorityClass: 'tf-interactive' },
-  { name: 'standard', rpm: 30, tpm: 50000, priorityClass: 'tf-standard' },
-  { name: 'batch', rpm: 10, tpm: 200000, priorityClass: 'tf-batch' },
+  { name: 'batch', rpm: 10, tpm: 200000, monthlyTokenCap: 50_000_000, monthlyBudget: null, priorityClass: 'tf-batch' },
+  { name: 'standard', rpm: 30, tpm: 50000, monthlyTokenCap: 100_000_000, monthlyBudget: null, priorityClass: 'tf-standard' },
+  { name: 'interactive', rpm: 60, tpm: 100000, monthlyTokenCap: 250_000_000, monthlyBudget: null, priorityClass: 'tf-interactive' },
 ];
+
+export const TIERS_CONFIGMAP = 'tf-tiers';
+export const TIER_NAME_RE = /^[a-z0-9]([-a-z0-9]{0,22}[a-z0-9])?$/;
+const PRIORITY_CLASSES = ['tf-interactive', 'tf-standard', 'tf-batch'];
+
+/** Parses tiers.json; invalid entries are dropped, an empty or broken list gives the defaults. */
+export function parseTiers(raw: unknown): Tier[] {
+  let list: any[] = [];
+
+  try {
+    list = typeof raw === 'string' ? JSON.parse(raw) : Array.isArray(raw) ? raw : [];
+  } catch {
+    list = [];
+  }
+  const seen = new Set<string>();
+  const out: Tier[] = [];
+
+  for (const t of Array.isArray(list) ? list : []) {
+    const name = String(t?.name || '');
+    const rpm = Math.floor(Number(t?.rpm)), tpm = Math.floor(Number(t?.tpm));
+
+    if (!TIER_NAME_RE.test(name) || seen.has(name) || !(rpm > 0) || !(tpm > 0)) continue;
+    seen.add(name);
+    const cap = Math.max(0, Math.floor(Number(t?.monthlyTokenCap) || 0));
+    const budget = Number(t?.monthlyBudget);
+
+    out.push({
+      name, rpm, tpm, monthlyTokenCap: cap, monthlyBudget: budget > 0 ? budget : null,
+      priorityClass: PRIORITY_CLASSES.includes(t?.priorityClass) ? t.priorityClass : 'tf-standard',
+    });
+  }
+
+  return out.length ? out : TIERS.map(t => ({ ...t }));
+}
+
+/** Tiers ordered from the smallest plan to the largest (by monthly cap; no cap = largest). */
+export function sortTiers(tiers: Tier[]): Tier[] {
+  const size = (t: Tier) => (t.monthlyTokenCap > 0 ? t.monthlyTokenCap : Number.MAX_SAFE_INTEGER);
+
+  return [...tiers].sort((a, b) => size(a) - size(b) || a.tpm - b.tpm || a.name.localeCompare(b.name));
+}
 
 export interface Factory {
   name:        string;
@@ -142,6 +197,16 @@ function ingressHost(w: AIWorkload): string {
   return typeof host === 'string' ? host : '';
 }
 
+/** A factory created in the last 10 minutes that is not Running yet is still deploying, not Degraded. */
+function displayPhase(w: AIWorkload): string {
+  const phase = w.status?.phase || 'Pending';
+  const created = Date.parse((w.metadata as any)?.creationTimestamp || '');
+
+  if (phase !== 'Running' && phase !== 'Failed' && (!created || Date.now() - created < 10 * 60000)) return 'Deploying';
+
+  return phase;
+}
+
 export function toFactory(w: AIWorkload): Factory {
   const host = ingressHost(w);
 
@@ -151,7 +216,7 @@ export function toFactory(w: AIWorkload): Factory {
     cluster:     w.spec.targetClusters?.[0] || 'local',
     // The default displayName is the Blueprint's; the workload name is more telling then.
     displayName: w.spec.displayName && w.spec.displayName !== w.spec.source.blueprint?.name ? w.spec.displayName : w.metadata.name,
-    phase:       w.status?.phase || 'Pending',
+    phase:       displayPhase(w),
     version:     w.spec.source.blueprint?.version || '',
     endpoint:    host ? `http://${ host }/v1` : '',
     workload:    w,
@@ -338,7 +403,7 @@ export async function createTenant(store: Dispatchable, f: Factory, t: NewTenant
         tenant:           true,
         displayName:      t.displayName || t.name,
         contact:          t.contact,
-        defaultTier:      TIERS.some(x => x.name === t.defaultTier) ? t.defaultTier : 'standard',
+        defaultTier:      TIER_NAME_RE.test(t.defaultTier) ? t.defaultTier : 'standard',
         monthlyTokenCap:  Math.max(0, Math.floor(t.monthlyTokenCap || 0)),
         accessCodeSha256: await hashAccessCode(accessCode),
       },
@@ -379,6 +444,86 @@ export function deleteTenant(store: Dispatchable, f: Factory, teamId: string): P
 
 export function revokeKey(store: Dispatchable, f: Factory, token: string): Promise<unknown> {
   return litellm(store, f, '/key/delete', { method: 'POST', body: { keys: [token] } });
+}
+
+// ---------- tiers ----------
+
+function tiersUrl(f: Pick<Factory, 'cluster' | 'namespace'>, named = true): string {
+  return `${ k8sBase(f.cluster) }/api/v1/namespaces/${ encodeURIComponent(f.namespace) }/configmaps${ named ? `/${ TIERS_CONFIGMAP }` : '' }`;
+}
+
+/** The factory's tiers; the defaults when tf-tiers does not exist yet. */
+export async function loadTiers(store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace'>): Promise<Tier[]> {
+  try {
+    const cm = await store.dispatch('rancher/request', { url: tiersUrl(f), timeout: REQUEST_TIMEOUT });
+
+    return sortTiers(parseTiers(cm?.data?.['tiers.json']));
+  } catch (e: any) {
+    if ((e?._status || e?.status) === 404) return sortTiers(TIERS.map(t => ({ ...t })));
+    throw e;
+  }
+}
+
+export function tiersConfigMap(tiers: Tier[], factoryName?: string): Record<string, any> {
+  return {
+    apiVersion: 'v1',
+    kind:       'ConfigMap',
+    metadata:   { name: TIERS_CONFIGMAP, labels: { 'token-factory.suse.com/tiers': 'true', ...(factoryName ? { 'token-factory.suse.com/factory': factoryName } : {}) } },
+    data:       { 'tiers.json': JSON.stringify(sortTiers(tiers), null, 1) },
+  };
+}
+
+/** Writes the factory's tiers (creates tf-tiers on first save). */
+export async function saveTiers(store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace' | 'name'>, tiers: Tier[]): Promise<void> {
+  const json = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  const body = tiersConfigMap(tiers, f.name);
+
+  try {
+    const cur = await store.dispatch('rancher/request', { url: tiersUrl(f), timeout: REQUEST_TIMEOUT });
+
+    body.metadata = { ...cur.metadata, labels: { ...(cur.metadata?.labels || {}), ...body.metadata.labels } };
+    await store.dispatch('rancher/request', { url: tiersUrl(f), method: 'PUT', headers: json, data: body, timeout: REQUEST_TIMEOUT });
+  } catch (e: any) {
+    if ((e?._status || e?.status) !== 404) throw e;
+    await store.dispatch('rancher/request', { url: tiersUrl(f, false), method: 'POST', headers: json, data: body, timeout: REQUEST_TIMEOUT });
+  }
+}
+
+export interface TierChange {
+  tier:            Tier;
+  monthlyTokenCap: number;
+  monthlyBudget:   number | null;
+  /** Also give the tenant's existing keys the tier's RPM/TPM. */
+  applyToKeys:     boolean;
+}
+
+/**
+ * Moves a tenant to another tier: default tier, monthly cap and budget on the team; optionally
+ * the tier's rate limits on each of its keys. Returns how many keys were updated.
+ */
+export async function changeTenantTier(store: Dispatchable, f: Factory, teamId: string, c: TierChange): Promise<number> {
+  const info = await litellm(store, f, '/team/info', { query: { team_id: teamId } });
+  const team = info?.team_info;
+  const tf = tfMeta(team);
+
+  if (!tf) throw new Error('Not a Token Factory tenant');
+  tf.defaultTier = c.tier.name;
+  tf.monthlyTokenCap = Math.max(0, Math.floor(c.monthlyTokenCap || 0));
+  const body: Record<string, any> = { team_id: teamId, metadata: team.metadata, max_budget: c.monthlyBudget && c.monthlyBudget > 0 ? c.monthlyBudget : null };
+
+  if (body.max_budget) body.budget_duration = '1mo';
+  await litellm(store, f, '/team/update', { method: 'POST', body });
+  if (!c.applyToKeys) return 0;
+  const keys = (await listKeys(store, f)).filter(k => k.teamId === teamId);
+
+  for (const k of keys) {
+    const ki = await litellm(store, f, '/key/info', { query: { key: k.token } });
+    const metadata = { ...(ki?.info?.metadata || {}), tf_tier: c.tier.name };
+
+    await litellm(store, f, '/key/update', { method: 'POST', body: { key: k.token, rpm_limit: c.tier.rpm, tpm_limit: c.tier.tpm, metadata } });
+  }
+
+  return keys.length;
 }
 
 // ---------- usage ----------
@@ -610,27 +755,11 @@ export async function loadFactoryData(store: Dispatchable, f: Factory, days = 30
 }
 
 /** Light summary for the factories list: tenants and window totals (two calls). */
+/** Summary for the factories list: tenants and window totals, at tenant rates (same numbers as the detail page). */
 export async function loadFactorySummary(store: Dispatchable, f: Factory, days = 30): Promise<{ tenants: number; totals: Totals; daily: Day[] }> {
-  const to = utcToday();
-  const from = addDays(to, -(days - 1));
-  const [teams, activity] = await Promise.all([
-    litellm(store, f, '/team/list'),
-    teamActivity(store, f, isoDay(from), isoDay(to)),
-  ]);
-  const totals = emptyTotals();
-  const daily: Day[] = [];
+  const d = await loadFactoryData(store, f, days);
 
-  for (let d = from; d <= to; d = addDays(d, 1)) daily.push({ date: isoDay(d), ...emptyTotals() });
-  const byDate = new Map(daily.map(d => [d.date, d]));
-
-  for (const day of activity) {
-    add(totals, day.metrics);
-    const p = byDate.get(day.date);
-
-    if (p) add(p, day.metrics);
-  }
-
-  return { tenants: (Array.isArray(teams) ? teams : []).filter(tfMeta).length, totals, daily };
+  return { tenants: d.tenants.length, totals: d.usage.totals, daily: d.usage.daily };
 }
 
 // ---------- platform catalog ----------
@@ -879,4 +1008,151 @@ export async function unregisterCatalogEntry(store: Dispatchable, e: CatalogEntr
     method:  'DELETE',
     timeout: REQUEST_TIMEOUT,
   });
+}
+
+// ---------- live metering ----------
+
+/**
+ * Tokens per minute over the last `minutes`, from the factory's request log (LiteLLM spend logs,
+ * no prompts). Keys of the result are UTC minutes, "YYYY-MM-DDTHH:MM".
+ */
+export async function loadLiveMinutes(store: Dispatchable, f: Factory, minutes = 60, now = new Date()): Promise<Day[]> {
+  const fmt = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ');
+  const start = new Date(now.getTime() - minutes * 60000);
+  const out: Day[] = [];
+
+  for (let i = minutes - 1; i >= 0; i--) {
+    out.push({ date: new Date(now.getTime() - i * 60000).toISOString().slice(0, 16), ...emptyTotals() });
+  }
+  const by = new Map(out.map(d => [d.date, d]));
+
+  for (let page = 1; page <= 20; page++) {
+    const res = await litellm(store, f, '/spend/logs/ui', {
+      query: {
+        start_date: fmt(start), end_date: fmt(new Date(now.getTime() + 60000)), page: String(page), page_size: '100'
+      }
+    });
+    const rows: any[] = Array.isArray(res?.data) ? res.data : [];
+
+    for (const r of rows) {
+      const m = by.get(new Date(r.startTime).toISOString().slice(0, 16));
+
+      if (!m) continue;
+      m.promptTokens += Number(r.prompt_tokens) || 0;
+      m.completionTokens += Number(r.completion_tokens) || 0;
+      m.totalTokens += Number(r.total_tokens) || 0;
+      m.requests += 1;
+      if (r.status && r.status !== 'success') m.failedRequests += 1;
+      m.spend += Number(r.spend) || 0;
+    }
+    if (page >= (Number(res?.total_pages) || 1)) break;
+  }
+
+  return out;
+}
+
+// ---------- create factory ----------
+
+export const FACTORY_NAME_RE = /^[a-z0-9]([-a-z0-9]{0,18}[a-z0-9])?$/;
+
+export interface NewFactory {
+  name:        string;
+  displayName: string;
+  cluster:     string;
+  /** tf-factory Blueprint version */
+  version:     string;
+}
+
+export interface ClusterOption { id: string; name: string }
+
+/** Downstream clusters the user can see (management clusters, without local). */
+export async function listClusters(store: Dispatchable): Promise<ClusterOption[]> {
+  const res = await store.dispatch('rancher/request', { url: '/v1/management.cattle.io.clusters', timeout: REQUEST_TIMEOUT });
+
+  return (res?.data || [])
+    .filter((c: any) => c.id !== 'local')
+    .map((c: any) => ({ id: c.id, name: c.spec?.displayName || c.id }));
+}
+
+function randomHex(bytes: number): string {
+  const b = new Uint8Array(bytes);
+
+  crypto.getRandomValues(b);
+
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Creates a Token Factory, as hack/deploy-factory.sh does: the namespace tf-<name> on the target
+ * cluster, a Secret tf-credentials with random credentials (never shown), then the tf-factory
+ * AIWorkload through the SAIF operator API with an sslip.io ingress on the node IP.
+ */
+export async function createFactory(store: Dispatchable, nf: NewFactory): Promise<Factory> {
+  if (!FACTORY_NAME_RE.test(nf.name)) throw new Error('Name: lowercase letters, digits and "-", up to 20 characters');
+  const ns = `tf-${ nf.name }`;
+  const base = k8sBase(nf.cluster);
+  const json = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  const existing = await listFactories(store);
+
+  if (existing.some(f => f.name === nf.name || f.namespace === ns)) throw new Error(`A factory named ${ nf.name } already exists`);
+
+  const ignoreConflict = (e: any) => {
+    if ((e?._status || e?.status) !== 409) throw e;
+  };
+
+  await store.dispatch('rancher/request', {
+    url: `${ base }/api/v1/namespaces`, method: 'POST', headers: json, timeout: REQUEST_TIMEOUT,
+    data: { apiVersion: 'v1', kind: 'Namespace', metadata: { name: ns, labels: { 'token-factory.suse.com/factory': nf.name } } },
+  }).catch(ignoreConflict);
+
+  const sk = () => `sk-${ randomHex(24) }`;
+
+  await store.dispatch('rancher/request', {
+    url: `${ base }/api/v1/namespaces/${ ns }/secrets`, method: 'POST', headers: json, timeout: REQUEST_TIMEOUT,
+    data: {
+      apiVersion: 'v1',
+      kind:       'Secret',
+      metadata:   { name: CREDENTIALS_SECRET, labels: { 'token-factory.suse.com/factory': nf.name } },
+      type:       'Opaque',
+      stringData: {
+        PROXY_MASTER_KEY: sk(), LITELLM_SALT_KEY: sk(), UI_USERNAME: 'admin', UI_PASSWORD: randomHex(12),
+        PG_USER: 'litellm', PG_PASSWORD: randomHex(16), PG_ADMIN_PASSWORD: randomHex(16), PG_REPL_PASSWORD: randomHex(16), REDIS_PASSWORD: randomHex(16),
+      },
+    },
+  }).catch(ignoreConflict);
+
+  await store.dispatch('rancher/request', {
+    url: `${ base }/api/v1/namespaces/${ ns }/configmaps`, method: 'POST', headers: json, timeout: REQUEST_TIMEOUT, data: tiersConfigMap(TIERS, nf.name),
+  }).catch(ignoreConflict);
+
+  const nodes = await store.dispatch('rancher/request', { url: `${ base }/api/v1/nodes`, timeout: REQUEST_TIMEOUT });
+  const ip = (nodes?.items?.[0]?.status?.addresses || []).find((a: any) => a.type === 'InternalIP' && /^[0-9.]+$/.test(a.address))?.address;
+  const host = ip ? `${ nf.name }.${ ip }.sslip.io` : '';
+  const componentValues = host ? [{
+    componentName: 'litellm',
+    values:        { ingress: { enabled: true, className: 'traefik', hosts: [{ host, paths: [{ path: '/', pathType: 'Prefix' }] }] } },
+  }] : [];
+
+  const w = await store.dispatch('rancher/request', {
+    url:     `/v1/aif-operator/api/v1/namespaces/${ ns }/aiworkloads`,
+    method:  'POST',
+    headers: json,
+    timeout: REQUEST_TIMEOUT,
+    data:    {
+      metadata: { name: nf.name },
+      spec:     {
+        displayName:     nf.displayName || nf.name,
+        deployStrategy:  'FleetBundle',
+        targetNamespace: ns,
+        targetClusters:  [nf.cluster],
+        source:          { sourceType: 'Blueprint', blueprint: { name: TF_FACTORY_BLUEPRINT, version: nf.version } },
+        componentValues,
+      },
+    },
+  });
+
+  return toFactory(w?.metadata ? w : {
+    metadata: { name: nf.name, namespace: ns },
+    spec:     { displayName: nf.displayName, targetNamespace: ns, targetClusters: [nf.cluster], source: { sourceType: 'Blueprint', blueprint: { name: TF_FACTORY_BLUEPRINT, version: nf.version } }, componentValues },
+  } as any);
 }
