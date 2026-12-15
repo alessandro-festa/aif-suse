@@ -2,7 +2,7 @@
 // Platform admin view: every Token Factory (AIWorkload of the tf-factory Blueprint) with its
 // status, endpoint, tenants and 30-day consumption.
 import {
-  computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref
+  computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref, watch
 } from 'vue';
 import { Banner } from '@components/Banner';
 import { LabeledInput } from '@components/Form/LabeledInput';
@@ -54,7 +54,7 @@ async function load(quiet = false) {
       summaries[key(f)] = { error: status === 403 ? 'No access to tf-credentials' : status === 503 || status === 502 ? 'Gateway not reachable' : 'Unavailable' };
     }
   }));
-  await loadLive();
+  if (chartOpen.value) await loadLive();
 }
 
 const ok = (f: Factory) => {
@@ -80,6 +80,14 @@ const kpis = computed(() => {
 // Metering across every factory: per minute over the last hour (live), or per day over 30 days.
 const view = ref<'live' | 'daily'>('live');
 const live = reactive<Record<string, Day[]>>({});
+// Folded by default; the choice is remembered in this browser. Folded = no per-minute calls.
+const CHART_KEY = 'tf.overview.chartOpen';
+const chartOpen = ref(localStorage.getItem(CHART_KEY) === 'true');
+
+watch(chartOpen, (open) => {
+  localStorage.setItem(CHART_KEY, String(open));
+  if (open) loadLive();
+});
 
 async function loadLive() {
   await Promise.all(factories.value.filter(f => f.phase === 'Running').map(async (f) => {
@@ -258,8 +266,22 @@ onMounted(() => load());
         class="box chart"
       >
         <div class="chart-head">
-          <h3>{{ view === 'live' ? 'Tokens per minute, last hour' : 'Tokens per day, last 30 days' }} · all factories</h3>
+          <button
+            type="button"
+            class="fold"
+            :aria-expanded="chartOpen"
+            aria-controls="tf-overview-chart"
+            @click="chartOpen = !chartOpen"
+          >
+            <i
+              class="icon"
+              :class="chartOpen ? 'icon-chevron-down' : 'icon-chevron-right'"
+              aria-hidden="true"
+            />
+            <h3>{{ view === 'live' ? 'Tokens per minute, last hour' : 'Tokens per day, last 30 days' }} · all factories</h3>
+          </button>
           <div
+            v-if="chartOpen"
             class="seg"
             role="radiogroup"
             aria-label="Chart window"
@@ -285,6 +307,8 @@ onMounted(() => load());
           </div>
         </div>
         <StackedBars
+          v-if="chartOpen"
+          id="tf-overview-chart"
           :days="daily"
           :label="view === 'live' ? minuteLabel : undefined"
           :title="view === 'live' ? 'Input and output tokens per minute' : 'Daily input and output tokens'"
@@ -465,7 +489,10 @@ onMounted(() => load());
 .empty { padding: 30px; text-align: center; }
 .actions { display: flex; gap: 10px; }
 .chart { margin-bottom: 20px; }
-.chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
+.chart-head + * { margin-top: 8px; }
+.fold { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--body-text); }
+.fold .icon { font-size: 16px; color: var(--muted); }
 .chart-head h3 { margin: 0; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg button { background: none; border: 0; padding: 6px 12px; cursor: pointer; color: var(--body-text); font-size: 13px; }

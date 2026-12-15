@@ -155,12 +155,13 @@ async function submitMove() {
 }
 
 // ---------- tiers (create / edit / delete) ----------
-const tierEdit = reactive<{ show: boolean; isNew: boolean; busy: boolean; error: string; form: { name: string; rpm: string; tpm: string; cap: string; budget: string } }>({
-  show: false, isNew: true, busy: false, error: '', form: { name: '', rpm: '', tpm: '', cap: '', budget: '' },
+// fromMove: opened from the Change tier dialog; the new tier comes back selected there.
+const tierEdit = reactive<{ show: boolean; isNew: boolean; fromMove: boolean; busy: boolean; error: string; form: { name: string; rpm: string; tpm: string; cap: string; budget: string } }>({
+  show: false, isNew: true, fromMove: false, busy: false, error: '', form: { name: '', rpm: '', tpm: '', cap: '', budget: '' },
 });
 
-function openTier(t?: Tier) {
-  Object.assign(tierEdit, { show: true, isNew: !t, busy: false, error: '' });
+function openTier(t?: Tier, fromMove = false) {
+  Object.assign(tierEdit, { show: true, isNew: !t, fromMove, busy: false, error: '' });
   Object.assign(tierEdit.form, t ? { name: t.name, rpm: String(t.rpm), tpm: String(t.tpm), cap: String(t.monthlyTokenCap), budget: t.monthlyBudget ? String(t.monthlyBudget) : '' } : { name: '', rpm: '120', tpm: '200000', cap: '500000000', budget: '' });
 }
 
@@ -185,6 +186,7 @@ async function submitTier() {
     notice.value = `Tier ${ t.name } ${ tierEdit.isNew ? 'created' : 'saved' }. Existing tenants keep their limits until you change their tier.`;
     tierEdit.show = false;
     tiers.value = await loadTiers(store, f);
+    if (tierEdit.fromMove && move.tenant) pickTier(t.name);
   } catch (e: any) {
     tierEdit.error = errMsg(e, 'Cannot save the tier');
   } finally {
@@ -1167,7 +1169,7 @@ function back() {
 
     <!-- Change tier -->
     <AppModal
-      v-if="move.tenant"
+      v-if="move.tenant && !tierEdit.show"
       :click-to-close="!move.busy"
       :width="760"
       @close="move.tenant = null"
@@ -1205,6 +1207,14 @@ function back() {
             >current</span></span>
             <span class="tc-cap">{{ t.monthlyTokenCap ? fmtTokens(t.monthlyTokenCap) : 'No cap' }}<small> / month</small></span>
             <span class="tc-lim">{{ fmtInt(t.rpm) }} req/min · {{ fmtTokens(t.tpm) }} tok/min per key</span>
+          </button>
+          <button
+            type="button"
+            class="tier-card new"
+            @click="openTier(undefined, true)"
+          >
+            <span class="tc-name">+ New tier</span>
+            <span class="tc-lim">Define a plan with its own cap, budget and rate limits. It is added to this factory's tiers.</span>
           </button>
         </div>
         <div class="row2 mt-10">
@@ -1393,6 +1403,8 @@ function back() {
 .tier-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left; cursor: pointer;
   min-width: 0; white-space: normal; line-height: 1.3;
   border: 1px solid var(--border); border-radius: 6px; background: var(--body-bg); color: var(--body-text); }
+.tier-card.new { border-style: dashed; justify-content: center; color: var(--link); }
+.tier-card.new .tc-name { text-transform: none; }
 .tier-card.on { border: 2px solid var(--primary); padding: 11px 13px; background: var(--box-bg); }
 .tc-name { font-weight: 600; text-transform: capitalize; display: flex; gap: 8px; align-items: center; }
 .tc-now { font-size: 11px; font-weight: 500; text-transform: none; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }
