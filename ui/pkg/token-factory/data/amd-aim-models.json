@@ -1,0 +1,2951 @@
+{
+ "source": "github.com/amd-enterprise-ai/aim-build (docs/latest_aims.md of 2026-12-07 and profile files)",
+ "generatedAt": "2026-12-16T09:14:33.383Z",
+ "count": 100,
+ "families": {
+  "instinct": 40,
+  "science": 26,
+  "epyc": 26,
+  "radeon": 8
+ },
+ "models": [
+  {
+   "id": "aim-coherelabs-command-a-reasoning-08-2025",
+   "model": "CohereLabs/command-a-reasoning-08-2025",
+   "name": "command-a-reasoning-08-2025",
+   "displayName": "command-a-reasoning-08-2025",
+   "publisher": "CohereLabs",
+   "org": "CohereLabs",
+   "description": "CohereLabs/command-a-reasoning-08-2025 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-coherelabs-command-a-reasoning-08-2025:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI250X",
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-deepseek-ai-deepseek-r1",
+   "model": "deepseek-ai/DeepSeek-R1",
+   "name": "DeepSeek-R1",
+   "displayName": "DeepSeek-R1",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-R1 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-deepseek-ai-deepseek-r1:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-deepseek-ai-deepseek-r1-0528",
+   "model": "deepseek-ai/DeepSeek-R1-0528",
+   "name": "DeepSeek-R1-0528",
+   "displayName": "DeepSeek-R1-0528",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-R1-0528 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-deepseek-ai-deepseek-r1-0528:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-deepseek-ai-deepseek-v3-1",
+   "model": "deepseek-ai/DeepSeek-V3.1",
+   "name": "DeepSeek-V3.1",
+   "displayName": "DeepSeek-V3.1",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-V3.1 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-deepseek-ai-deepseek-v3-1:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-deepseek-ai-deepseek-v3-1-terminus",
+   "model": "deepseek-ai/DeepSeek-V3.1-Terminus",
+   "name": "DeepSeek-V3.1-Terminus",
+   "displayName": "DeepSeek-V3.1-Terminus",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-V3.1-Terminus packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-deepseek-ai-deepseek-v3-1-terminus:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-deepseek-ai-deepseek-v4-flash-0731",
+   "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+   "name": "DeepSeek-V4-Flash-0731",
+   "displayName": "DeepSeek-V4-Flash-0731",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-V4-Flash-0731 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-deepseek-ai-deepseek-v4-flash-0731:2026.11.0",
+   "latestTag": "2026.11.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-google-gemma-3-1b-it",
+   "model": "google/gemma-3-1b-it",
+   "name": "gemma-3-1b-it",
+   "displayName": "gemma-3-1b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3-1b-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-gemma-3-1b-it:0.12.0",
+   "latestTag": "0.12.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-google-gemma-3-27b-it",
+   "model": "google/gemma-3-27b-it",
+   "name": "gemma-3-27b-it",
+   "displayName": "gemma-3-27b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3-27b-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-gemma-3-27b-it:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-google-gemma-4-12b-it",
+   "model": "google/gemma-4-12B-it",
+   "name": "gemma-4-12B-it",
+   "displayName": "gemma-4-12B-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-4-12B-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-gemma-4-12b-it:2026.22.0",
+   "latestTag": "2026.22.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "int4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-google-gemma-4-26b-a4b-it",
+   "model": "google/gemma-4-26B-A4B-it",
+   "name": "gemma-4-26B-A4B-it",
+   "displayName": "gemma-4-26B-A4B-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-4-26B-A4B-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-gemma-4-26b-a4b-it:2026.22.1",
+   "latestTag": "2026.22.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-google-gemma-4-31b-it",
+   "model": "google/gemma-4-31B-it",
+   "name": "gemma-4-31B-it",
+   "displayName": "gemma-4-31B-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-4-31B-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-gemma-4-31b-it:0.13.0-preview",
+   "latestTag": "0.13.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-google-medgemma-27b-it",
+   "model": "google/medgemma-27b-it",
+   "name": "medgemma-27b-it",
+   "displayName": "medgemma-27b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/medgemma-27b-it packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-google-medgemma-27b-it:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-meta-llama-llama-3-1-405b-instruct",
+   "model": "meta-llama/Llama-3.1-405B-Instruct",
+   "name": "Llama-3.1-405B-Instruct",
+   "displayName": "Llama-3.1-405B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.1-405B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-llama-llama-3-1-405b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8",
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-meta-llama-llama-3-1-8b-instruct",
+   "model": "meta-llama/Llama-3.1-8B-Instruct",
+   "name": "Llama-3.1-8B-Instruct",
+   "displayName": "Llama-3.1-8B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.1-8B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-llama-llama-3-1-8b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "aim-meta-llama-llama-3-2-1b-instruct",
+   "model": "meta-llama/Llama-3.2-1B-Instruct",
+   "name": "Llama-3.2-1B-Instruct",
+   "displayName": "Llama-3.2-1B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.2-1B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-llama-llama-3-2-1b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-meta-llama-llama-3-2-3b-instruct",
+   "model": "meta-llama/Llama-3.2-3B-Instruct",
+   "name": "Llama-3.2-3B-Instruct",
+   "displayName": "Llama-3.2-3B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.2-3B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-llama-llama-3-2-3b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-meta-llama-llama-3-3-70b-instruct",
+   "model": "meta-llama/Llama-3.3-70B-Instruct",
+   "name": "Llama-3.3-70B-Instruct",
+   "displayName": "Llama-3.3-70B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.3-70B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-llama-llama-3-3-70b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8",
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "aim-minimaxai-minimax-m2-5",
+   "model": "MiniMaxAI/MiniMax-M2.5",
+   "name": "MiniMax-M2.5",
+   "displayName": "MiniMax-M2.5",
+   "publisher": "MiniMaxAI",
+   "org": "MiniMaxAI",
+   "description": "MiniMaxAI/MiniMax-M2.5 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-minimaxai-minimax-m2-5:0.12.0",
+   "latestTag": "0.12.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-minimaxai-minimax-m3",
+   "model": "MiniMaxAI/MiniMax-M3",
+   "name": "MiniMax-M3",
+   "displayName": "MiniMax-M3",
+   "publisher": "MiniMaxAI",
+   "org": "MiniMaxAI",
+   "description": "MiniMaxAI/MiniMax-M3 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-minimaxai-minimax-m3:2026.9.0",
+   "latestTag": "2026.9.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-mistralai-ministral-3-14b-instruct-2512",
+   "model": "mistralai/Ministral-3-14B-Instruct-2512",
+   "name": "Ministral-3-14B-Instruct-2512",
+   "displayName": "Ministral-3-14B-Instruct-2512",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Ministral-3-14B-Instruct-2512 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-ministral-3-14b-instruct-2512:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-mistralai-ministral-3-14b-reasoning-2512",
+   "model": "mistralai/Ministral-3-14B-Reasoning-2512",
+   "name": "Ministral-3-14B-Reasoning-2512",
+   "displayName": "Ministral-3-14B-Reasoning-2512",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Ministral-3-14B-Reasoning-2512 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-ministral-3-14b-reasoning-2512:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-mistralai-mistral-large-3-675b-instruct-2512",
+   "model": "mistralai/Mistral-Large-3-675B-Instruct-2512",
+   "name": "Mistral-Large-3-675B-Instruct-2512",
+   "displayName": "Mistral-Large-3-675B-Instruct-2512",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Mistral-Large-3-675B-Instruct-2512 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-mistral-large-3-675b-instruct-2512:0.10.0",
+   "latestTag": "0.10.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-mistralai-mistral-small-24b-instruct-2501",
+   "model": "mistralai/Mistral-Small-24B-Instruct-2501",
+   "name": "Mistral-Small-24B-Instruct-2501",
+   "displayName": "Mistral-Small-24B-Instruct-2501",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Mistral-Small-24B-Instruct-2501 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-mistral-small-24b-instruct-2501:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-mistralai-mistral-small-3-2-24b-instruct-2506",
+   "model": "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+   "name": "Mistral-Small-3.2-24B-Instruct-2506",
+   "displayName": "Mistral-Small-3.2-24B-Instruct-2506",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Mistral-Small-3.2-24B-Instruct-2506 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-mistral-small-3-2-24b-instruct-2506:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "aim-mistralai-mixtral-8x22b-instruct-v0-1",
+   "model": "mistralai/Mixtral-8x22B-Instruct-v0.1",
+   "name": "Mixtral-8x22B-Instruct-v0.1",
+   "displayName": "Mixtral-8x22B-Instruct-v0.1",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Mixtral-8x22B-Instruct-v0.1 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-mixtral-8x22b-instruct-v0-1:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-mistralai-mixtral-8x7b-instruct-v0-1",
+   "model": "mistralai/Mixtral-8x7B-Instruct-v0.1",
+   "name": "Mixtral-8x7B-Instruct-v0.1",
+   "displayName": "Mixtral-8x7B-Instruct-v0.1",
+   "publisher": "mistralai",
+   "org": "mistralai",
+   "description": "mistralai/Mixtral-8x7B-Instruct-v0.1 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-mistralai-mixtral-8x7b-instruct-v0-1:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-moonshotai-kimi-k3",
+   "model": "moonshotai/Kimi-K3",
+   "name": "Kimi-K3",
+   "displayName": "Kimi-K3",
+   "publisher": "moonshotai",
+   "org": "moonshotai",
+   "description": "moonshotai/Kimi-K3 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-moonshotai-kimi-k3:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-openai-gpt-oss-120b",
+   "model": "openai/gpt-oss-120b",
+   "name": "gpt-oss-120b",
+   "displayName": "gpt-oss-120b",
+   "publisher": "openai",
+   "org": "openai",
+   "description": "openai/gpt-oss-120b packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-openai-gpt-oss-120b:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "aim-openai-gpt-oss-20b",
+   "model": "openai/gpt-oss-20b",
+   "name": "gpt-oss-20b",
+   "displayName": "gpt-oss-20b",
+   "publisher": "openai",
+   "org": "openai",
+   "description": "openai/gpt-oss-20b packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-openai-gpt-oss-20b:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI250X",
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-235b-a22b",
+   "model": "Qwen/Qwen3-235B-A22B",
+   "name": "Qwen3-235B-A22B",
+   "displayName": "Qwen3-235B-A22B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-235B-A22B packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-235b-a22b:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-32b",
+   "model": "Qwen/Qwen3-32B",
+   "name": "Qwen3-32B",
+   "displayName": "Qwen3-32B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-32B packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-32b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-coder-next",
+   "model": "Qwen/Qwen3-Coder-Next",
+   "name": "Qwen3-Coder-Next",
+   "displayName": "Qwen3-Coder-Next",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-Coder-Next packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-coder-next:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16",
+    "fp8",
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-vl-235b-a22b-instruct",
+   "model": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+   "name": "Qwen3-VL-235B-A22B-Instruct",
+   "displayName": "Qwen3-VL-235B-A22B-Instruct",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-VL-235B-A22B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Vision",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-vl-235b-a22b-instruct:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-vl-235b-a22b-thinking",
+   "model": "Qwen/Qwen3-VL-235B-A22B-Thinking",
+   "name": "Qwen3-VL-235B-A22B-Thinking",
+   "displayName": "Qwen3-VL-235B-A22B-Thinking",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-VL-235B-A22B-Thinking packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Vision",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-vl-235b-a22b-thinking:0.11.1",
+   "latestTag": "0.11.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-qwen-qwen3-8-27b",
+   "model": "Qwen/Qwen3.8-27B",
+   "name": "Qwen3.8-27B",
+   "displayName": "Qwen3.8-27B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.8-27B packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-qwen-qwen3-8-27b:2026.22.1",
+   "latestTag": "2026.22.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16",
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-wan-ai-wan2-2-t2v-a14b-diffusers",
+   "model": "Wan-AI/Wan2.2-T2V-A14B-Diffusers",
+   "name": "Wan2.2-T2V-A14B-Diffusers",
+   "displayName": "Wan2.2-T2V-A14B-Diffusers",
+   "publisher": "Wan-AI",
+   "org": "Wan-AI",
+   "description": "Wan-AI/Wan2.2-T2V-A14B-Diffusers packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Image & video generation",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-wan-ai-wan2-2-t2v-a14b-diffusers:2026.9.1",
+   "latestTag": "2026.9.1",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm_omni"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-zai-org-glm-4-7",
+   "model": "zai-org/GLM-4.7",
+   "name": "GLM-4.7",
+   "displayName": "GLM-4.7",
+   "publisher": "zai-org",
+   "org": "zai-org",
+   "description": "zai-org/GLM-4.7 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-zai-org-glm-4-7:0.12.0",
+   "latestTag": "0.12.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16",
+    "fp8",
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-zai-org-glm-5-2",
+   "model": "zai-org/GLM-5.2",
+   "name": "GLM-5.2",
+   "displayName": "GLM-5.2",
+   "publisher": "zai-org",
+   "org": "zai-org",
+   "description": "zai-org/GLM-5.2 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-zai-org-glm-5-2:2026.9.0",
+   "latestTag": "2026.9.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X"
+   ],
+   "precisions": [
+    "fp8"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    8
+   ]
+  },
+  {
+   "id": "aim-zai-org-glm-5-3-flash",
+   "model": "zai-org/GLM-5.3-Flash",
+   "name": "GLM-5.3-Flash",
+   "displayName": "GLM-5.3-Flash",
+   "publisher": "zai-org",
+   "org": "zai-org",
+   "description": "zai-org/GLM-5.3-Flash packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-zai-org-glm-5-3-flash:2026.22.0",
+   "latestTag": "2026.22.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp8",
+    "mxfp4"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    2,
+    4
+   ]
+  },
+  {
+   "id": "aim-instinct-model-biohub-esmc-300m",
+   "model": "biohub/esmc-300m",
+   "name": "esmc-300m",
+   "displayName": "esmc-300m",
+   "publisher": "biohub",
+   "org": "biohub",
+   "description": "biohub/esmc-300m packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-biohub-esmc-300m:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-bioptimus-h-optimus-0",
+   "model": "bioptimus/h-optimus-0",
+   "name": "h-optimus-0",
+   "displayName": "h-optimus-0",
+   "publisher": "bioptimus",
+   "org": "bioptimus",
+   "description": "bioptimus/h-optimus-0 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-bioptimus-h-optimus-0:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-cytokineking-freebindcraft",
+   "model": "cytokineking/freebindcraft",
+   "name": "freebindcraft",
+   "displayName": "freebindcraft",
+   "publisher": "cytokineking",
+   "org": "cytokineking",
+   "description": "cytokineking/freebindcraft packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-cytokineking-freebindcraft:7.2.0-preview",
+   "latestTag": "7.2.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "job"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-dauparas-proteinmpnn",
+   "model": "dauparas/proteinmpnn",
+   "name": "proteinmpnn",
+   "displayName": "proteinmpnn",
+   "publisher": "dauparas",
+   "org": "dauparas",
+   "description": "dauparas/proteinmpnn packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-dauparas-proteinmpnn:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-aifs-model-ecmwf-aifs-ens-2-0",
+   "model": "ecmwf/aifs-ens-2.0",
+   "name": "aifs-ens-2.0",
+   "displayName": "aifs-ens-2.0",
+   "publisher": "ecmwf",
+   "org": "ecmwf",
+   "description": "ecmwf/aifs-ens-2.0 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-aifs-model-ecmwf-aifs-ens-2-0:2026.25.0",
+   "latestTag": "2026.25.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-aifs-model-ecmwf-aifs-single-2-0",
+   "model": "ecmwf/aifs-single-2.0",
+   "name": "aifs-single-2.0",
+   "displayName": "aifs-single-2.0",
+   "publisher": "ecmwf",
+   "org": "ecmwf",
+   "description": "ecmwf/aifs-single-2.0 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-aifs-model-ecmwf-aifs-single-2-0:2026.25.0",
+   "latestTag": "2026.25.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-facebookresearch-dinov2-vitl14-embedding",
+   "model": "facebookresearch/dinov2-vitl14-embedding",
+   "name": "dinov2-vitl14-embedding",
+   "displayName": "dinov2-vitl14-embedding",
+   "publisher": "facebookresearch",
+   "org": "facebookresearch",
+   "description": "facebookresearch/dinov2-vitl14-embedding packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Embedding",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-facebookresearch-dinov2-vitl14-embedding:2026.14.0-preview",
+   "latestTag": "2026.14.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-gencast-model-google-deepmind-gencast-0p25deg-operational",
+   "model": "google-deepmind/gencast-0p25deg-operational",
+   "name": "gencast-0p25deg-operational",
+   "displayName": "gencast-0p25deg-operational",
+   "publisher": "google-deepmind",
+   "org": "google-deepmind",
+   "description": "google-deepmind/gencast-0p25deg-operational packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-gencast-model-google-deepmind-gencast-0p25deg-operational:2026.25.0",
+   "latestTag": "2026.25.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-gromacs-gromacs",
+   "model": "gromacs/gromacs",
+   "name": "gromacs",
+   "displayName": "gromacs",
+   "publisher": "gromacs",
+   "org": "gromacs",
+   "description": "gromacs/gromacs packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-gromacs-gromacs:7.2.0-preview",
+   "latestTag": "7.2.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "job"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-gp-molformer-model-ibm-research-gp-molformer-uniq",
+   "model": "ibm-research/gp-molformer-uniq",
+   "name": "gp-molformer-uniq",
+   "displayName": "gp-molformer-uniq",
+   "publisher": "ibm-research",
+   "org": "ibm-research",
+   "description": "ibm-research/gp-molformer-uniq packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-gp-molformer-model-ibm-research-gp-molformer-uniq:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-meta-models-muse-glimmer-30b",
+   "model": "meta-models/Muse-Glimmer-30B",
+   "name": "Muse-Glimmer-30B",
+   "displayName": "Muse-Glimmer-30B",
+   "publisher": "meta-models",
+   "org": "meta-models",
+   "description": "meta-models/Muse-Glimmer-30B packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm.",
+   "kind": "Language",
+   "family": "instinct",
+   "image": "docker.io/amdenterpriseai/aim-meta-models-muse-glimmer-30b:2026.22.0",
+   "latestTag": "2026.22.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI325X",
+    "MI350P",
+    "MI350X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-aurora-model-microsoft-aurora-v1-0p25deg-pretrained-large",
+   "model": "microsoft/aurora-v1-0p25deg-pretrained-large",
+   "name": "aurora-v1-0p25deg-pretrained-large",
+   "displayName": "aurora-v1-0p25deg-pretrained-large",
+   "publisher": "microsoft",
+   "org": "microsoft",
+   "description": "microsoft/aurora-v1-0p25deg-pretrained-large packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-aurora-model-microsoft-aurora-v1-0p25deg-pretrained-large:2026.24.0",
+   "latestTag": "2026.24.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-mattergen-model-microsoft-mattergen",
+   "model": "microsoft/mattergen",
+   "name": "mattergen",
+   "displayName": "mattergen",
+   "publisher": "microsoft",
+   "org": "microsoft",
+   "description": "microsoft/mattergen packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-mattergen-model-microsoft-mattergen:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-mattersim-model-microsoft-mattersim",
+   "model": "microsoft/mattersim",
+   "name": "mattersim",
+   "displayName": "mattersim",
+   "publisher": "microsoft",
+   "org": "microsoft",
+   "description": "microsoft/mattersim packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-mattersim-model-microsoft-mattersim:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-mit-boltz2",
+   "model": "mit/boltz2",
+   "name": "boltz2",
+   "displayName": "boltz2",
+   "publisher": "mit",
+   "org": "mit",
+   "description": "mit/boltz2 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-mit-boltz2:2026.32.0-preview",
+   "latestTag": "2026.32.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-molecularai-reinvent4",
+   "model": "molecularai/reinvent4",
+   "name": "reinvent4",
+   "displayName": "reinvent4",
+   "publisher": "molecularai",
+   "org": "molecularai",
+   "description": "molecularai/reinvent4 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-molecularai-reinvent4:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-monai-spleen-deepedit-annotation",
+   "model": "monai/spleen_deepedit_annotation",
+   "name": "spleen_deepedit_annotation",
+   "displayName": "spleen_deepedit_annotation",
+   "publisher": "monai",
+   "org": "monai",
+   "description": "monai/spleen_deepedit_annotation packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-monai-spleen-deepedit-annotation:2026.14.0",
+   "latestTag": "2026.14.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-monai-swinunetr",
+   "model": "monai/swinunetr",
+   "name": "swinunetr",
+   "displayName": "swinunetr",
+   "publisher": "monai",
+   "org": "monai",
+   "description": "monai/swinunetr packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-monai-swinunetr:2026.14.0",
+   "latestTag": "2026.14.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-monai-vista3d",
+   "model": "monai/vista3d",
+   "name": "vista3d",
+   "displayName": "vista3d",
+   "publisher": "monai",
+   "org": "monai",
+   "description": "monai/vista3d packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-monai-vista3d:2026.14.0",
+   "latestTag": "2026.14.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-monai-wholebody-ct-segmentation",
+   "model": "monai/wholeBody_ct_segmentation",
+   "name": "wholeBody_ct_segmentation",
+   "displayName": "wholeBody_ct_segmentation",
+   "publisher": "monai",
+   "org": "monai",
+   "description": "monai/wholeBody_ct_segmentation packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-monai-wholebody-ct-segmentation:2026.14.0-preview",
+   "latestTag": "2026.14.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-monai-wholebrainseg-large-unest-segmentation",
+   "model": "monai/wholeBrainSeg_Large_UNEST_segmentation",
+   "name": "wholeBrainSeg_Large_UNEST_segmentation",
+   "displayName": "wholeBrainSeg_Large_UNEST_segmentation",
+   "publisher": "monai",
+   "org": "monai",
+   "description": "monai/wholeBrainSeg_Large_UNEST_segmentation packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-monai-wholebrainseg-large-unest-segmentation:2026.14.0",
+   "latestTag": "2026.14.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-corrdiff-model-nvidia-corrdiff",
+   "model": "nvidia/corrdiff",
+   "name": "corrdiff",
+   "displayName": "corrdiff",
+   "publisher": "nvidia",
+   "org": "nvidia",
+   "description": "nvidia/corrdiff packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-corrdiff-model-nvidia-corrdiff:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-target-stormcast-model-nvidia-stormcast",
+   "model": "nvidia/stormcast",
+   "name": "stormcast",
+   "displayName": "stormcast",
+   "publisher": "nvidia",
+   "org": "nvidia",
+   "description": "nvidia/stormcast packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-stormcast-model-nvidia-stormcast:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-openfold-openfold3",
+   "model": "openfold/openfold3",
+   "name": "openfold3",
+   "displayName": "openfold3",
+   "publisher": "openfold",
+   "org": "openfold",
+   "description": "openfold/openfold3 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-openfold-openfold3:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI250X",
+    "MI300X",
+    "MI350P",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  },
+  {
+   "id": "aim-instinct-target-orbit2-model-ornl-orbit2",
+   "model": "ornl/orbit2",
+   "name": "orbit2",
+   "displayName": "orbit2",
+   "publisher": "ornl",
+   "org": "ornl",
+   "description": "ornl/orbit2 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-target-orbit2-model-ornl-orbit2:2026.26.0",
+   "latestTag": "2026.26.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-rssrwn-semlaflow",
+   "model": "rssrwn/semlaflow",
+   "name": "semlaflow",
+   "displayName": "semlaflow",
+   "publisher": "rssrwn",
+   "org": "rssrwn",
+   "description": "rssrwn/semlaflow packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-rssrwn-semlaflow:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp32"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-instinct-model-westlake-repl-saprot-650m-af2",
+   "model": "westlake-repl/saprot-650m-af2",
+   "name": "saprot-650m-af2",
+   "displayName": "saprot-650m-af2",
+   "publisher": "westlake-repl",
+   "org": "westlake-repl",
+   "description": "westlake-repl/saprot-650m-af2 packaged as an AMD Inference Microservice (AIM) for AMD Instinct GPUs with ROCm (science and healthcare).",
+   "kind": "Science",
+   "family": "science",
+   "image": "docker.io/amdenterpriseai/aim-instinct-model-westlake-repl-saprot-650m-af2:2026.24.0-preview",
+   "latestTag": "2026.24.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "MI300X",
+    "MI355X"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-deepseek-ai-deepseek-r1-distill-llama-8b",
+   "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+   "name": "DeepSeek-R1-Distill-Llama-8B",
+   "displayName": "DeepSeek-R1-Distill-Llama-8B",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-deepseek-ai-deepseek-r1-distill-llama-8b:0.13.0-preview",
+   "latestTag": "0.13.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 4",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-deepseek-ai-deepseek-r1-distill-qwen-14b",
+   "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+   "name": "DeepSeek-R1-Distill-Qwen-14B",
+   "displayName": "DeepSeek-R1-Distill-Qwen-14B",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-deepseek-ai-deepseek-r1-distill-qwen-14b:0.13.0-preview",
+   "latestTag": "0.13.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-deepseek-ai-deepseek-r1-distill-qwen-7b",
+   "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+   "name": "DeepSeek-R1-Distill-Qwen-7B",
+   "displayName": "DeepSeek-R1-Distill-Qwen-7B",
+   "publisher": "deepseek-ai",
+   "org": "deepseek-ai",
+   "description": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-deepseek-ai-deepseek-r1-distill-qwen-7b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-google-gemma-3-12b-it",
+   "model": "google/gemma-3-12b-it",
+   "name": "gemma-3-12b-it",
+   "displayName": "gemma-3-12b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3-12b-it packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-google-gemma-3-12b-it:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-google-gemma-3-1b-it",
+   "model": "google/gemma-3-1b-it",
+   "name": "gemma-3-1b-it",
+   "displayName": "gemma-3-1b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3-1b-it packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-google-gemma-3-1b-it:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-google-gemma-3-4b-it",
+   "model": "google/gemma-3-4b-it",
+   "name": "gemma-3-4b-it",
+   "displayName": "gemma-3-4b-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3-4b-it packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-google-gemma-3-4b-it:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-google-gemma-4-e4b-it",
+   "model": "google/gemma-4-E4B-it",
+   "name": "gemma-4-E4B-it",
+   "displayName": "gemma-4-E4B-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-4-E4B-it packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-google-gemma-4-e4b-it:2026.7.0-preview",
+   "latestTag": "2026.7.0-preview",
+   "preview": true,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-meta-llama-llama-3-1-8b-instruct",
+   "model": "meta-llama/Llama-3.1-8B-Instruct",
+   "name": "Llama-3.1-8B-Instruct",
+   "displayName": "Llama-3.1-8B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.1-8B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-meta-llama-llama-3-1-8b-instruct:2026.7.0-preview",
+   "latestTag": "2026.7.0-preview",
+   "preview": true,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 4",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-meta-llama-llama-3-2-1b-instruct",
+   "model": "meta-llama/Llama-3.2-1B-Instruct",
+   "name": "Llama-3.2-1B-Instruct",
+   "displayName": "Llama-3.2-1B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.2-1B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-meta-llama-llama-3-2-1b-instruct:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 4",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-meta-llama-llama-3-2-3b-instruct",
+   "model": "meta-llama/Llama-3.2-3B-Instruct",
+   "name": "Llama-3.2-3B-Instruct",
+   "displayName": "Llama-3.2-3B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.2-3B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-meta-llama-llama-3-2-3b-instruct:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 4",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen2-5-coder-14b-instruct",
+   "model": "Qwen/Qwen2.5-Coder-14B-Instruct",
+   "name": "Qwen2.5-Coder-14B-Instruct",
+   "displayName": "Qwen2.5-Coder-14B-Instruct",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen2.5-Coder-14B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen2-5-coder-14b-instruct:0.13.0-preview",
+   "latestTag": "0.13.0-preview",
+   "preview": true,
+   "hfTokenRequired": true,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen2-5-coder-7b-instruct",
+   "model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+   "name": "Qwen2.5-Coder-7B-Instruct",
+   "displayName": "Qwen2.5-Coder-7B-Instruct",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen2.5-Coder-7B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen2-5-coder-7b-instruct:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen2-5-vl-7b-instruct",
+   "model": "Qwen/Qwen2.5-VL-7B-Instruct",
+   "name": "Qwen2.5-VL-7B-Instruct",
+   "displayName": "Qwen2.5-VL-7B-Instruct",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen2.5-VL-7B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Vision",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen2-5-vl-7b-instruct:0.13.0-preview",
+   "latestTag": "0.13.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-0-6b",
+   "model": "Qwen/Qwen3-0.6B",
+   "name": "Qwen3-0.6B",
+   "displayName": "Qwen3-0.6B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-0.6B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-0-6b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-1-7b",
+   "model": "Qwen/Qwen3-1.7B",
+   "name": "Qwen3-1.7B",
+   "displayName": "Qwen3-1.7B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-1.7B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-1-7b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-30b-a3b",
+   "model": "Qwen/Qwen3-30B-A3B",
+   "name": "Qwen3-30B-A3B",
+   "displayName": "Qwen3-30B-A3B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-30B-A3B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-30b-a3b:2026.7.0-preview",
+   "latestTag": "2026.7.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-4b",
+   "model": "Qwen/Qwen3-4B",
+   "name": "Qwen3-4B",
+   "displayName": "Qwen3-4B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-4B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-4b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-8b",
+   "model": "Qwen/Qwen3-8B",
+   "name": "Qwen3-8B",
+   "displayName": "Qwen3-8B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-8B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-8b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-5-4b",
+   "model": "Qwen/Qwen3.5-4B",
+   "name": "Qwen3.5-4B",
+   "displayName": "Qwen3.5-4B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.5-4B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-5-4b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-5-9b",
+   "model": "Qwen/Qwen3.5-9B",
+   "name": "Qwen3.5-9B",
+   "displayName": "Qwen3.5-9B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.5-9B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-5-9b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-qwen-qwen3-6-35b-a3b",
+   "model": "Qwen/Qwen3.6-35B-A3B",
+   "name": "Qwen3.6-35B-A3B",
+   "displayName": "Qwen3.6-35B-A3B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.6-35B-A3B packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-qwen-qwen3-6-35b-a3b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-ibm-granite-granite-3-3-2b-instruct",
+   "model": "ibm-granite/granite-3.3-2b-instruct",
+   "name": "granite-3.3-2b-instruct",
+   "displayName": "granite-3.3-2b-instruct",
+   "publisher": "ibm-granite",
+   "org": "ibm-granite",
+   "description": "ibm-granite/granite-3.3-2b-instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-ibm-granite-granite-3-3-2b-instruct:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-ibm-granite-granite-4-1-3b",
+   "model": "ibm-granite/granite-4.1-3b",
+   "name": "granite-4.1-3b",
+   "displayName": "granite-4.1-3b",
+   "publisher": "ibm-granite",
+   "org": "ibm-granite",
+   "description": "ibm-granite/granite-4.1-3b packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-ibm-granite-granite-4-1-3b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-ibm-granite-granite-4-1-8b",
+   "model": "ibm-granite/granite-4.1-8b",
+   "name": "granite-4.1-8b",
+   "displayName": "granite-4.1-8b",
+   "publisher": "ibm-granite",
+   "org": "ibm-granite",
+   "description": "ibm-granite/granite-4.1-8b packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-ibm-granite-granite-4-1-8b:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-microsoft-phi-3-5-mini-instruct",
+   "model": "microsoft/Phi-3.5-mini-instruct",
+   "name": "Phi-3.5-mini-instruct",
+   "displayName": "Phi-3.5-mini-instruct",
+   "publisher": "microsoft",
+   "org": "microsoft",
+   "description": "microsoft/Phi-3.5-mini-instruct packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-microsoft-phi-3-5-mini-instruct:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-epyc-unsloth-gpt-oss-20b-bf16",
+   "model": "unsloth/gpt-oss-20b-BF16",
+   "name": "gpt-oss-20b-BF16",
+   "displayName": "gpt-oss-20b-BF16",
+   "publisher": "unsloth",
+   "org": "unsloth",
+   "description": "unsloth/gpt-oss-20b-BF16 packaged as an AMD Inference Microservice (AIM) for AMD EPYC CPUs.",
+   "kind": "Language",
+   "family": "epyc",
+   "image": "docker.io/amdenterpriseai/aim-epyc-unsloth-gpt-oss-20b-bf16:0.13.0",
+   "latestTag": "0.13.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "EPYC 9965",
+    "EPYC Zen 5"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-google-gemma-3n-e4b-it",
+   "model": "google/gemma-3n-E4B-it",
+   "name": "gemma-3n-E4B-it",
+   "displayName": "gemma-3n-E4B-it",
+   "publisher": "google",
+   "org": "google",
+   "description": "google/gemma-3n-E4B-it packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Vision",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-google-gemma-3n-e4b-it:0.12.0-preview",
+   "latestTag": "0.12.0-preview",
+   "preview": true,
+   "hfTokenRequired": true,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-meta-llama-llama-3-1-8b-instruct",
+   "model": "meta-llama/Llama-3.1-8B-Instruct",
+   "name": "Llama-3.1-8B-Instruct",
+   "displayName": "Llama-3.1-8B-Instruct",
+   "publisher": "meta-llama",
+   "org": "meta-llama",
+   "description": "meta-llama/Llama-3.1-8B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Language",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-meta-llama-llama-3-1-8b-instruct:2026.11.0",
+   "latestTag": "2026.11.0",
+   "preview": false,
+   "hfTokenRequired": true,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-model-openai-whisper-large-v3",
+   "model": "openai/whisper-large-v3",
+   "name": "whisper-large-v3",
+   "displayName": "whisper-large-v3",
+   "publisher": "openai",
+   "org": "openai",
+   "description": "openai/whisper-large-v3 packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Speech & audio",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-model-openai-whisper-large-v3:2026.14.0",
+   "latestTag": "2026.14.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-qwen-qwen3-vl-8b-instruct",
+   "model": "Qwen/Qwen3-VL-8B-Instruct",
+   "name": "Qwen3-VL-8B-Instruct",
+   "displayName": "Qwen3-VL-8B-Instruct",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3-VL-8B-Instruct packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Vision",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-qwen-qwen3-vl-8b-instruct:2026.11.0",
+   "latestTag": "2026.11.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-qwen-qwen3-5-9b",
+   "model": "Qwen/Qwen3.5-9B",
+   "name": "Qwen3.5-9B",
+   "displayName": "Qwen3.5-9B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.5-9B packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Language",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-qwen-qwen3-5-9b:2026.11.0",
+   "latestTag": "2026.11.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    1
+   ]
+  },
+  {
+   "id": "aim-radeon-qwen-qwen3-6-35b-a3b",
+   "model": "Qwen/Qwen3.6-35B-A3B",
+   "name": "Qwen3.6-35B-A3B",
+   "displayName": "Qwen3.6-35B-A3B",
+   "publisher": "Qwen",
+   "org": "Qwen",
+   "description": "Qwen/Qwen3.6-35B-A3B packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Language",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-qwen-qwen3-6-35b-a3b:2026.11.0",
+   "latestTag": "2026.11.0",
+   "preview": false,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    4
+   ]
+  },
+  {
+   "id": "aim-radeon-zai-org-glm-4-7-flash",
+   "model": "zai-org/GLM-4.7-Flash",
+   "name": "GLM-4.7-Flash",
+   "displayName": "GLM-4.7-Flash",
+   "publisher": "zai-org",
+   "org": "zai-org",
+   "description": "zai-org/GLM-4.7-Flash packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Language",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-zai-org-glm-4-7-flash:0.12.0-preview",
+   "latestTag": "0.12.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "bf16"
+   ],
+   "engines": [
+    "vllm"
+   ],
+   "tensorParallel": [
+    2,
+    4
+   ]
+  },
+  {
+   "id": "aim-radeon-model-openfold-openfold3",
+   "model": "openfold/openfold3",
+   "name": "openfold3",
+   "displayName": "openfold3",
+   "publisher": "openfold",
+   "org": "openfold",
+   "description": "openfold/openfold3 packaged as an AMD Inference Microservice (AIM) for AMD Radeon GPUs with ROCm.",
+   "kind": "Science",
+   "family": "radeon",
+   "image": "docker.io/amdenterpriseai/aim-radeon-model-openfold-openfold3:2026.26.0-preview",
+   "latestTag": "2026.26.0-preview",
+   "preview": true,
+   "hfTokenRequired": false,
+   "gpus": [
+    "Radeon R9700",
+    "Radeon W7900"
+   ],
+   "precisions": [
+    "fp16"
+   ],
+   "engines": [
+    "bentoml"
+   ],
+   "tensorParallel": [
+    1,
+    2,
+    4,
+    8
+   ]
+  }
+ ]
+}

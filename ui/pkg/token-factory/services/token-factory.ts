@@ -12,6 +12,7 @@
 // M3 replaces this direct access with the operator's /api/v1/tokenfactory/proxy and
 // moves these pages into aif-ui behind Settings → Modules.
 import type { AIWorkload } from '../types/aiworkload';
+import { entryVendor, entryTitle, VENDOR_LABEL } from './packs';
 
 interface Dispatchable { dispatch(action: string, payload?: any): Promise<any>; }
 
@@ -764,11 +765,33 @@ export async function loadFactorySummary(store: Dispatchable, f: Factory, days =
 
 // ---------- platform catalog ----------
 
+/**
+ * Engine values of catalog entries. NVIDIA: nim-pool, dynamo, vllm. AMD: aim-pool (AIMs registered as a shared
+ * pool), aim (one AIM), vllm-rocm, sglang-rocm, ollama-rocm. Vendor-neutral: vllm-sr (the semantic router, offering "auto").
+ */
+export type CatalogEngine = 'nim-pool' | 'dynamo' | 'vllm' | 'aim-pool' | 'aim' | 'vllm-rocm' | 'sglang-rocm' | 'ollama-rocm' | 'vllm-sr' | 'other';
+
+export const ENGINE_LABELS: Record<string, string> = {
+  'nim-pool':    'NIM pool',
+  dynamo:        'Dynamo',
+  vllm:          'vLLM',
+  'aim-pool':    'AIM pool',
+  aim:           'AIM',
+  'vllm-rocm':   'vLLM (ROCm)',
+  'sglang-rocm': 'SGLang (ROCm)',
+  'ollama-rocm': 'Ollama (ROCm)',
+  'vllm-sr':     'vLLM Semantic Router',
+};
+
 export interface CatalogEntry {
   cluster:   string;
   namespace: string;
   name:      string;
+  /** ConfigMap data: name, displayName, engine, servedModel, apiBase, vendor (model publisher in alpha entries), accelerator… */
   data:      Record<string, string>;
+  labels:    Record<string, string>;
+  /** Accelerator vendor (pack id: nvidia, amd); '' for vendor-neutral engines (vllm-sr). See entryVendor. */
+  vendor:    string;
   /** Created by a Blueprint (Fleet/Helm), not by the UI; cannot be unregistered here. */
   managed:   boolean;
 }
@@ -786,9 +809,13 @@ export async function listPlatformCatalog(store: Dispatchable, clusters: string[
   const settled = await Promise.allSettled(clusters.map(async (c) => {
     const res = await store.dispatch('rancher/request', { url: `${ k8sBase(c) }/api/v1/configmaps?labelSelector=${ sel }`, timeout: REQUEST_TIMEOUT });
 
-    return (res?.items || []).map((cm: any) => ({
-      cluster: c, namespace: cm.metadata?.namespace, name: cm.metadata?.name, data: cm.data || {}, managed: isManaged(cm.metadata)
-    }));
+    return (res?.items || []).map((cm: any) => {
+      const data = cm.data || {}, labels = cm.metadata?.labels || {};
+
+      return {
+        cluster: c, namespace: cm.metadata?.namespace, name: cm.metadata?.name, data, labels, vendor: entryVendor(data, labels), managed: isManaged(cm.metadata)
+      };
+    });
   }));
 
   return settled.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
@@ -806,23 +833,47 @@ export interface CatalogOffer {
 
 export interface CatalogItem extends CatalogEntry {
   title:       string;
-  vendor:      string;
+  /** Model publisher (data.vendor in alpha entries), not the accelerator vendor. */
+  publisher:   string;
   description: string;
   offers:      CatalogOffer[];
   /** Factories whose offerings could not be read (no access or gateway down). */
   unknown:     number;
 }
 
+const AMD_PUBLISHER_ENGINES = new Set(['aim-pool', 'aim']);
 const normUrl = (u: string) => u.trim().replace(/\/+$/, '').toLowerCase();
 
 function describe(e: CatalogEntry): string {
   const d = e.data;
 
   if (d.description) return d.description;
-  const engine = d.engine === 'nim-pool' ? 'an NVIDIA NIM in the shared engine pool' : d.engine === 'dynamo' ? 'NVIDIA Dynamo' : d.engine || 'a shared engine';
+  const engine = ({
+    'nim-pool':    'an NVIDIA NIM in the shared engine pool',
+    dynamo:        'NVIDIA Dynamo',
+    'aim-pool':    'an AMD AIM in the shared engine pool',
+    aim:           'an AMD Inference Microservice (AIM)',
+    'vllm-rocm':   'vLLM on AMD ROCm',
+    'sglang-rocm': 'SGLang on AMD ROCm',
+    'ollama-rocm': 'Ollama on AMD ROCm',
+  } as Record<string, string>)[d.engine] || d.engine || 'a shared engine';
+
+  if (d.engine === 'vllm-sr') return 'Semantic router: picks the best model for each request (math, code and reasoning to the large model, chat to the small one). Factories publish it as the offering "auto".';
   const ctx = d.maxModelLen ? `, ${ Number(d.maxModelLen).toLocaleString('en') }-token context` : '';
 
   return `${ d.servedModel || d.name } served by ${ engine }${ ctx }. Factories publish it to their tenants as a priced, token-metered offering.`;
+}
+
+/** The catalog entry behind an offering: its tf_catalog reference, else the same engine endpoint. */
+export function catalogEntryFor(o: Pick<Offering, 'catalogRef' | 'apiBase'>, entries: CatalogEntry[]): CatalogEntry | null {
+  if (o.catalogRef) {
+    const byRef = entries.find(e => (e.data.name || e.name) === o.catalogRef || e.name === o.catalogRef);
+
+    if (byRef) return byRef;
+  }
+  const base = normUrl(o.apiBase || '');
+
+  return (base && entries.find(e => normUrl(e.data.apiBase || '') === base)) || null;
 }
 
 /** Catalog entries with the factories that offer each one (matched on the upstream api_base). */
@@ -849,8 +900,8 @@ export async function loadCatalog(store: Dispatchable): Promise<{ items: Catalog
 
     return {
       ...e,
-      title:       e.data.displayName || e.data.name || e.name,
-      vendor:      e.data.vendor || (e.data.engine === 'nim-pool' || e.data.engine === 'dynamo' ? 'NVIDIA' : ''),
+      title:       entryTitle(e.data, e.name),
+      publisher:   e.data.vendor || (e.data.engine === 'nim-pool' || e.data.engine === 'dynamo' ? 'NVIDIA' : AMD_PUBLISHER_ENGINES.has(e.data.engine) ? 'AMD' : ''),
       description: describe(e),
       offers,
       unknown,
@@ -984,6 +1035,8 @@ export async function registerCatalogEntry(store: Dispatchable, e: NewCatalogEnt
   if (e.vendor) data.vendor = e.vendor;
   if (e.description) data.description = e.description;
   if (e.ngcResource) data.ngcResource = e.ngcResource;
+  const vendor = entryVendor({ engine: e.engine });
+
   await store.dispatch('rancher/request', {
     url:     `${ k8sBase(e.cluster) }/api/v1/namespaces/${ encodeURIComponent(e.namespace) }/configmaps`,
     method:  'POST',
@@ -994,7 +1047,9 @@ export async function registerCatalogEntry(store: Dispatchable, e: NewCatalogEnt
       kind:       'ConfigMap',
       metadata:   {
         name:   `tf-catalog-${ e.name.replace(/\./g, '-') }`,
-        labels: { [TF_CATALOG_LABEL]: 'platform', 'token-factory.suse.com/engine': e.engine || 'other', 'token-factory.suse.com/registered-by': 'ui' },
+        labels: {
+          [TF_CATALOG_LABEL]: 'platform', 'token-factory.suse.com/engine': e.engine || 'other', 'token-factory.suse.com/registered-by': 'ui', ...(vendor ? { [VENDOR_LABEL]: vendor } : {}),
+        },
       },
       data,
     },

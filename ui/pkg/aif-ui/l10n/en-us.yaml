@@ -302,6 +302,36 @@ suseai:
           actions:
             add: Add Repository
             deleteRepo: Delete repository
+        vendorPacks:
+          title: Modules → Token Factory → Vendor packs
+          summary: Switch the Token Factory components of each accelerator vendor on or off. Apply registers the Blueprints of the enabled components in SAIF and removes the ones switched off. This section has its own Apply, separate from the settings above.
+          empty: 'No vendor packs are published yet. Vendor packs are published by the Token Factory module (hack/publish-packs.sh) as ConfigMaps tf-pack-<vendor> in the aif-operator namespace.'
+          notSaved: No vendor pack selection has been applied yet. The defaults are shown; click Apply to save them.
+          'on': 'On'
+          'off': 'Off'
+          mode:
+            label: Mode
+            catalogOnly: Catalog only
+            enabled: Enabled
+          targetCluster: Target cluster
+          catalog: Catalog
+          catalogOnlyNote: Catalog only shows the model catalog. No Blueprints are registered; the other components stay selected for when the pack is Enabled.
+          hardware:
+            detected: '{vendor} hardware detected'
+            notDetected: '{vendor} hardware not detected on {cluster}'
+            checking: 'Checking {vendor} hardware on {cluster}…'
+            unknown: '{vendor} hardware status unknown'
+          status:
+            available: Available
+            preview: Preview — not tested on hardware
+            planned: Planned
+          shared: Shared
+          requiresHardware: 'Requires {vendor} hardware, which was not detected on the target cluster. Engines are not deployed automatically without it.'
+          apply: Apply vendor packs
+          applied: Vendor packs applied.
+          registered: Registered
+          removed: Removed
+          none: none
     workloads:
       detail:
         title: '{name} (AI Workload) - Details'

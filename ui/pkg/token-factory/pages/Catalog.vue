@@ -5,6 +5,9 @@
 //     ConfigMaps). They can be published to factories with a price, and unpublished.
 //   - NGC: the NGC model NIM catalog (a snapshot, data/ngc-nim-models.json), shown as a
 //     showcase of what can be deployed next. Nothing is deployed from these cards.
+//   - AIM: the AMD Inference Microservices catalog (data/amd-aim-models.json), also a showcase.
+// The vendor-pack settings (services/packs.ts) decide which catalogs are shown: one availability
+// filter per enabled pack catalog. Without pack settings only NVIDIA is shown, as in the alpha.
 import {
   computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref, watch
 } from 'vue';
@@ -15,19 +18,30 @@ import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
 import {
   loadCatalog, publishOffering, unpublishOffering, discoverEngines, registerCatalogEntry, unregisterCatalogEntry,
-  OFFERING_ID_RE, CATALOG_NAME_RE, type CatalogItem, type CatalogOffer, type Factory, type EngineCandidate,
+  OFFERING_ID_RE, CATALOG_NAME_RE, ENGINE_LABELS, type CatalogItem, type CatalogOffer, type Factory, type EngineCandidate,
 } from '../services/token-factory';
 import { matchNgc, type NgcModel } from '../services/ngc';
+import {
+  matchAim, hfUrl, aimRunsOn, AIM_BUILD_URL, AIM_FAMILY_LABEL, type AimModel
+} from '../services/aim';
+import {
+  loadPacks, resolvePacks, vendorBadge, type PackState, type VendorBadge
+} from '../services/packs';
 import { fmtPrice } from '../utils/format';
 import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 import nvidiaLogo from '../assets/nvidia-logo.svg';
 import nvidiaLogoDark from '../assets/nvidia-logo-light.svg';
 
-type Card = { type: 'deployed'; key: string; item: CatalogItem; ngc: NgcModel | null } | { type: 'ngc'; key: string; ngc: NgcModel };
-type Availability = 'all' | 'deployed' | 'ngc';
+type Card =
+  | { type: 'deployed'; key: string; item: CatalogItem; ngc: NgcModel | null; aim: AimModel | null }
+  | { type: 'ngc'; key: string; ngc: NgcModel; aim?: undefined }
+  | { type: 'aim'; key: string; aim: AimModel; ngc?: undefined };
+/** 'all', 'deployed', or a pack catalog id (ngc, aim). */
+type Availability = string;
 
 const PAGE = 48;
-const AVAILABILITY: [Availability, string][] = [['all', 'All'], ['deployed', 'Deployed'], ['ngc', 'NGC catalog']];
+/** Catalog ids whose data this package ships. */
+const SHIPPED_CATALOGS = ['ngc', 'aim'];
 
 const vm = getCurrentInstance()!.proxy as any;
 const store = vm.$store;
@@ -38,6 +52,9 @@ const items = ref<CatalogItem[]>([]);
 const factories = ref<Factory[]>([]);
 const ngc = ref<NgcModel[]>([]);
 const ngcSnapshot = ref('');
+const aim = ref<AimModel[]>([]);
+const aimGenerated = ref('');
+const packs = ref<PackState>(resolvePacks([], null));
 const search = ref('');
 const availability = ref<Availability>('all');
 const kind = ref('');
@@ -50,15 +67,27 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [cat, snap] = await Promise.all([loadCatalog(store), ngc.value.length ? null : import('../data/ngc-nim-models.json')]);
+    const [cat, p] = await Promise.all([loadCatalog(store), loadPacks(store)]);
+    const on = (id: string) => p.enabled.some(x => x.catalog?.id === id);
+    const [snap, aimSnap] = await Promise.all([
+      on('ngc') && !ngc.value.length ? import('../data/ngc-nim-models.json') : null,
+      on('aim') && !aim.value.length ? import('../data/amd-aim-models.json') : null,
+    ]);
 
     items.value = cat.items;
     factories.value = cat.factories;
+    packs.value = p;
     if (snap) {
       const d: any = (snap as any).default || snap;
 
       ngc.value = d.models || [];
       ngcSnapshot.value = d.snapshot || '';
+    }
+    if (aimSnap) {
+      const d: any = (aimSnap as any).default || aimSnap;
+
+      aim.value = d.models || [];
+      aimGenerated.value = (d.generatedAt || '').slice(0, 10);
     }
   } catch (e: any) {
     error.value = e?.message || 'Cannot read the Token Factory catalog';
@@ -67,31 +96,68 @@ async function load() {
   }
 }
 
-// A deployed model hides its NGC twin, so a model appears once.
-const cards = computed<Card[]>(() => {
-  const deployed = items.value.map(i => ({
-    type: 'deployed' as const, key: `d:${ i.cluster }/${ i.namespace }/${ i.name }`, item: i, ngc: matchNgc(ngc.value, i.data)
-  }));
-  const taken = new Set(deployed.map(c => c.ngc?.id).filter(Boolean));
+const catalogOn = (id: string) => packs.value.enabled.some(p => p.catalog?.id === id);
+const AVAILABILITY = computed<[Availability, string][]>(() => [
+  ['all', 'All'], ['deployed', 'Deployed'],
+  ...packs.value.enabled.flatMap(p => (p.catalog && SHIPPED_CATALOGS.includes(p.catalog.id) ? [[p.catalog.id, p.catalog.label] as [Availability, string]] : [])),
+]);
 
-  return [...deployed, ...ngc.value.filter(m => !taken.has(m.id)).map(m => ({ type: 'ngc' as const, key: `n:${ m.id }`, ngc: m }))];
+watch(AVAILABILITY, (a) => {
+  if (!a.some(([v]) => v === availability.value)) availability.value = 'all';
+});
+
+// A deployed model hides its NGC or AIM twin, so a model appears once.
+const cards = computed<Card[]>(() => {
+  const showNgc = catalogOn('ngc'), showAim = catalogOn('aim');
+  const deployed = items.value.map(i => ({
+    type:  'deployed' as const,
+    key:   `d:${ i.cluster }/${ i.namespace }/${ i.name }`,
+    item:  i,
+    ngc:   i.vendor === 'nvidia' ? matchNgc(ngc.value, i.data) : null,
+    aim:   i.vendor === 'amd' ? matchAim(aim.value, i.data) : null,
+  }));
+  const taken = new Set(deployed.flatMap(c => [c.ngc?.id, c.aim?.id]).filter(Boolean));
+
+  return [
+    ...deployed,
+    ...(showNgc ? ngc.value.filter(m => !taken.has(m.id)).map(m => ({ type: 'ngc' as const, key: `n:${ m.id }`, ngc: m })) : []),
+    ...(showAim ? aim.value.filter(m => !taken.has(m.id)).map(m => ({ type: 'aim' as const, key: `a:${ m.id }`, aim: m })) : []),
+  ];
 });
 const detail = computed(() => cards.value.find(c => c.key === detailKey.value) || null);
 
-const kinds = computed(() => [...new Set(ngc.value.map(m => m.kind))].sort());
+const kinds = computed(() => [...new Set(cards.value.map(c => cardKind(c)))].sort());
 const publishers = computed(() => {
   const n = new Map<string, number>();
 
-  for (const m of ngc.value) n.set(m.publisher, (n.get(m.publisher) || 0) + 1);
+  for (const c of cards.value) {
+    const p = cardPublisher(c);
+
+    if (p) n.set(p, (n.get(p) || 0) + 1);
+  }
 
   return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
 });
 
 const modalityKind = (m: string) => (m === 'embedding' ? 'Embedding' : m === 'vision' ? 'Vision' : 'Language');
-const cardKind = (c: Card) => (c.type === 'ngc' ? c.ngc.kind : c.ngc?.kind || modalityKind(c.item.data.modality));
-const cardPublisher = (c: Card) => (c.type === 'ngc' ? c.ngc.publisher : c.item.vendor || c.ngc?.publisher || '');
-const cardTitle = (c: Card) => (c.type === 'ngc' ? c.ngc.displayName : c.item.title);
-const cardDescription = (c: Card) => (c.type === 'ngc' ? c.ngc.description || 'NVIDIA NIM microservice.' : c.item.description);
+function cardKind(c: Card): string {
+  if (c.type === 'ngc') return c.ngc.kind;
+  if (c.type === 'aim') return c.aim.kind;
+  if (c.item.data.engine === 'vllm-sr') return 'Router';
+
+  return c.ngc?.kind || c.aim?.kind || modalityKind(c.item.data.modality);
+}
+function cardPublisher(c: Card): string {
+  if (c.type === 'ngc') return c.ngc.publisher;
+  if (c.type === 'aim') return c.aim.publisher;
+
+  return c.item.publisher || c.ngc?.publisher || c.aim?.publisher || '';
+}
+const cardTitle = (c: Card) => (c.type === 'ngc' ? c.ngc.displayName : c.type === 'aim' ? c.aim.displayName : c.item.title);
+const cardDescription = (c: Card) => (c.type === 'ngc' ? c.ngc.description || 'NVIDIA NIM microservice.' : c.type === 'aim' ? c.aim.description : c.item.description);
+/** Accelerator vendor badge: pack colour, else NVIDIA green for NGC/NIM entries and AMD red for AIM. */
+const cardBadge = (c: Card): VendorBadge | null => vendorBadge(c.type === 'ngc' ? 'nvidia' : c.type === 'aim' ? 'amd' : c.item.vendor, packs.value);
+const isRouter = (c: Card) => c.type === 'deployed' && c.item.data.engine === 'vllm-sr';
 const initial = (c: Card) => (cardPublisher(c) || cardTitle(c)).slice(0, 1).toUpperCase();
 
 const filtered = computed(() => {
@@ -102,7 +168,9 @@ const filtered = computed(() => {
     if (kind.value && cardKind(c) !== kind.value) return false;
     if (publisher.value && cardPublisher(c) !== publisher.value) return false;
     if (!q) return true;
-    const hay = c.type === 'ngc' ? [c.ngc.id, c.ngc.displayName, c.ngc.publisher, c.ngc.description] : [c.item.title, c.item.data.servedModel, c.item.vendor, c.item.description];
+    const hay = c.type === 'ngc' ? [c.ngc.id, c.ngc.displayName, c.ngc.publisher, c.ngc.description] :
+      c.type === 'aim' ? [c.aim.id, c.aim.model, c.aim.publisher, c.aim.description, ...c.aim.gpus] :
+        [c.item.title, c.item.data.servedModel, c.item.publisher, c.item.description, cardBadge(c)?.label];
 
     return hay.some(v => (v || '').toLowerCase().includes(q));
   });
@@ -114,10 +182,25 @@ watch([search, availability, kind, publisher], () => {
   limit.value = PAGE;
 });
 
-const engineLabel = (e: string) => ({ 'nim-pool': 'NIM pool', dynamo: 'Dynamo', vllm: 'vLLM' } as Record<string, string>)[e] || e || 'Engine';
+const engineLabel = (e: string) => ENGINE_LABELS[e] || e || 'Engine';
 const gb = (b: number) => (b ? `${ (b / 1e9).toFixed(1) } GB` : '—');
 const ngcUrl = (m: NgcModel) => `https://catalog.ngc.nvidia.com/orgs/nim/teams/${ m.publisherTeam }/containers/${ m.name }`;
-const isNvidia = (c: Card) => /nvidia/i.test(cardPublisher(c));
+const isNvidia = (c: Card) => c.type !== 'aim' && /nvidia/i.test(cardPublisher(c));
+const isAmd = (c: Card) => c.type === 'aim' || (c.type === 'deployed' && /^amd$/i.test(cardPublisher(c)));
+const amdColor = computed(() => vendorBadge('amd', packs.value)?.color || '#ED1C24');
+const catalogLabel = (id: string) => packs.value.all.find(p => p.catalog?.id === id)?.catalog?.label || (id === 'aim' ? 'AMD AIM catalog' : 'NVIDIA NGC catalog');
+const showcaseText = computed(() => {
+  const parts = [
+    catalogOn('ngc') ? `the ${ catalogLabel('ngc') } cards show NVIDIA NIM models` : '',
+    catalogOn('aim') ? `the ${ catalogLabel('aim') } cards show AMD Inference Microservices` : '',
+  ].filter(Boolean);
+
+  if (!parts.length) return '';
+  const s = `${ parts.join(' and ') } that can be deployed next.`;
+
+  return s.charAt(0).toUpperCase() + s.slice(1);
+});
+const sourceLabel = (c: Card) => (c.type === 'deployed' ? 'Deployed' : catalogLabel(c.type));
 const lowestPrice = (i: CatalogItem) => {
   const prices = i.offers.filter(o => o.inputPerM || o.outputPerM);
 
@@ -130,6 +213,8 @@ const offeredLabel = (i: CatalogItem) => (i.offers.length ? `Deployed · offered
 
 const detailItem = computed(() => (detail.value?.type === 'deployed' ? detail.value.item : null));
 const detailNgc = computed(() => detail.value?.ngc || null);
+const detailAim = computed(() => detail.value?.aim || null);
+const aimEngines = (m: AimModel) => [m.engines.join(', ') || '—', m.tensorParallel.length ? `TP ${ m.tensorParallel.join(', ') }` : ''].filter(Boolean).join(' · ');
 
 function open(c: Card) {
   detailKey.value = c.key;
@@ -242,7 +327,13 @@ const reg = reactive({
   show: false, busy: false, discovering: false, error: '', cluster: '', namespace: 'ns-models', candidates: [] as EngineCandidate[], pick: '', form: emptyForm(),
 });
 const clusterOptions = computed(() => [...new Set([...factories.value.map(f => f.cluster), ...items.value.map(i => i.cluster)])]);
-const engineOptions = [{ label: 'NIM pool', value: 'nim-pool' }, { label: 'vLLM', value: 'vllm' }, { label: 'Dynamo', value: 'dynamo' }, { label: 'Other', value: 'other' }];
+const engineOptions = computed(() => {
+  const amdOn = packs.value.enabled.some(p => p.vendor === 'amd');
+  const nv = ['nim-pool', 'vllm', 'dynamo'];
+  const amd = amdOn ? ['aim-pool', 'aim', 'vllm-rocm', 'sglang-rocm', 'ollama-rocm'] : [];
+
+  return [...nv, ...amd, 'vllm-sr', 'other'].map(v => ({ label: v === 'other' ? 'Other' : engineLabel(v), value: v }));
+});
 
 function openRegister() {
   Object.assign(reg, {
@@ -268,20 +359,24 @@ async function discover() {
 function pickCandidate(c: EngineCandidate) {
   reg.pick = c.service;
   const model = c.servedModel.split('/').pop() || c.service;
-  const match = matchNgc(ngc.value, { servedModel: c.servedModel });
+  const engine = /aim/i.test(c.service) ? 'aim' : /rocm/i.test(c.service) ? 'vllm-rocm' : /semantic|vllm-sr|router/i.test(c.service) ? 'vllm-sr' :
+    /nim/i.test(c.service) ? 'nim-pool' : /dynamo|frontend/i.test(c.service) ? 'dynamo' : /vllm/i.test(c.service) ? 'vllm' : 'other';
+  const amdEngine = ['aim', 'vllm-rocm'].includes(engine);
+  const match = amdEngine ? null : matchNgc(ngc.value, { servedModel: c.servedModel });
+  const aimMatch = amdEngine ? matchAim(aim.value, { servedModel: c.servedModel }) : null;
 
   reg.form = {
     ...emptyForm(),
     name:        model.toLowerCase().replace(/[^a-z0-9.-]/g, '-'),
-    displayName: match?.displayName || model,
+    displayName: match?.displayName || aimMatch?.displayName || model,
     servedModel: c.servedModel,
     apiBase:     c.apiBase,
     maxModelLen: c.maxModelLen ? String(c.maxModelLen) : '',
-    vendor:      match?.publisher || '',
-    description: match?.description || '',
+    vendor:      match?.publisher || aimMatch?.publisher || '',
+    description: match?.description || aimMatch?.description || '',
     ngcResource: match?.id || '',
     modality:    /embed/i.test(c.servedModel) ? 'embedding' : 'chat',
-    engine:      /nim/i.test(c.service) ? 'nim-pool' : /dynamo|frontend/i.test(c.service) ? 'dynamo' : /vllm/i.test(c.service) ? 'vllm' : 'other',
+    engine,
   };
 }
 
@@ -320,7 +415,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
         <h1>Catalog</h1>
         <p class="text-muted sub">
           Models for Token Factories. <b>Deployed</b> models run on the shared engines and can be published to factories as priced offerings.
-          The <b>NGC catalog</b> cards show the NVIDIA NIM models that can be deployed next.
+          <template v-if="showcaseText">
+            {{ showcaseText }}
+          </template>
         </p>
       </div>
       <button
@@ -419,8 +516,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
         class="results-text"
         aria-live="polite"
       >
-        Showing {{ shown.length }} of {{ filtered.length }} models · {{ deployedCount }} deployed · {{ ngc.length }} NIM models on NGC<template v-if="ngcSnapshot">
-          (snapshot {{ ngcSnapshot }})
+        Showing {{ shown.length }} of {{ filtered.length }} models · {{ deployedCount }} deployed<template v-if="catalogOn('ngc')">
+          · {{ ngc.length }} NIM models on NGC<template v-if="ngcSnapshot">
+            (snapshot {{ ngcSnapshot }})
+          </template>
+        </template><template v-if="catalogOn('aim')">
+          · {{ aim.length }} AMD AIMs<template v-if="aimGenerated">
+            (generated {{ aimGenerated }})
+          </template>
         </template>
       </div>
 
@@ -436,7 +539,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           :class="{ active: detailKey === c.key, deployed: c.type === 'deployed' }"
           role="button"
           tabindex="0"
-          :aria-label="`${ cardTitle(c) }, ${ c.type === 'deployed' ? 'deployed' : 'available on NGC' }`"
+          :aria-label="`${ cardTitle(c) }, ${ sourceLabel(c) }`"
           @click="open(c)"
           @keydown.enter="open(c)"
           @keydown.space.prevent="open(c)"
@@ -455,6 +558,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               >
             </template>
             <div
+              v-else-if="isAmd(c)"
+              class="tile-logo placeholder amd"
+              :style="{ color: amdColor }"
+              aria-hidden="true"
+            >
+              AMD
+            </div>
+            <div
               v-else
               class="tile-logo placeholder"
               aria-hidden="true"
@@ -465,6 +576,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               <h3 class="tile-title">
                 {{ cardTitle(c) }}
               </h3>
+              <div class="tile-badges">
+                <span
+                  v-if="cardBadge(c)"
+                  class="vendor-badge"
+                  :class="{ off: cardBadge(c)?.off }"
+                  :style="{ '--vendor': cardBadge(c)?.color }"
+                  :title="cardBadge(c)?.off ? `${ cardBadge(c)?.label } pack is off` : `${ cardBadge(c)?.label } accelerators`"
+                >{{ cardBadge(c)?.label }}<template v-if="cardBadge(c)?.off"> · pack off</template></span>
+                <span
+                  v-if="isRouter(c)"
+                  class="router-badge"
+                >Router</span>
+                <span
+                  v-if="c.type === 'aim' && c.aim.preview"
+                  class="router-badge"
+                >Preview</span>
+              </div>
               <div class="tile-meta">
                 <span class="tile-meta-item">{{ cardKind(c) }}</span>
                 <span
@@ -477,6 +605,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
                     v-if="c.item.data.maxModelLen"
                     class="tile-meta-item"
                   >{{ Math.round(Number(c.item.data.maxModelLen) / 1024) }}K context</span>
+                </template>
+                <template v-else-if="c.type === 'aim'">
+                  <span class="tile-meta-item">{{ AIM_FAMILY_LABEL[c.aim.family] }}</span>
+                  <span
+                    v-if="c.aim.gpus.length"
+                    class="tile-meta-item"
+                  >{{ c.aim.gpus.slice(0, 3).join(', ') }}<template v-if="c.aim.gpus.length > 3"> +{{ c.aim.gpus.length - 3 }}</template></span>
                 </template>
                 <span
                   v-else-if="c.ngc.multiarch"
@@ -509,6 +644,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               />
               {{ offeredLabel(c.item) }}
             </span>
+            <span
+              v-else-if="c.type === 'aim'"
+              class="state ngc"
+            ><i
+              class="icon icon-download"
+              aria-hidden="true"
+            /> AMD AIM · showcase</span>
             <span
               v-else
               class="state ngc"
@@ -574,6 +716,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
             >
           </template>
           <div
+            v-else-if="isAmd(detail)"
+            class="tile-logo placeholder amd"
+            :style="{ color: amdColor }"
+            aria-hidden="true"
+          >
+            AMD
+          </div>
+          <div
             v-else
             class="tile-logo placeholder"
             aria-hidden="true"
@@ -588,7 +738,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
                 v-if="cardPublisher(detail)"
                 class="tile-meta-item"
               >{{ cardPublisher(detail) }}</span>
-              <span class="tile-meta-item">{{ detail.type === 'deployed' ? 'Deployed' : 'NGC catalog' }}</span>
+              <span class="tile-meta-item">{{ sourceLabel(detail) }}</span>
+            </div>
+            <div class="tile-badges">
+              <span
+                v-if="cardBadge(detail)"
+                class="vendor-badge"
+                :class="{ off: cardBadge(detail)?.off }"
+                :style="{ '--vendor': cardBadge(detail)?.color }"
+              >{{ cardBadge(detail)?.label }}<template v-if="cardBadge(detail)?.off"> · pack off</template></span>
+              <span
+                v-if="isRouter(detail)"
+                class="router-badge"
+              >Router</span>
             </div>
           </div>
           <button
@@ -618,6 +780,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               <dt>Engine</dt><dd>{{ engineLabel(detailItem.data.engine) }}</dd>
               <dt>Runs on</dt><dd>{{ detailItem.cluster }} · namespace {{ detailItem.namespace }}</dd>
               <dt>Engine endpoint</dt><dd><code class="small">{{ detailItem.data.apiBase || '—' }}</code></dd>
+              <template v-if="detailAim">
+                <dt>AMD AIM</dt>
+                <dd><code class="small">{{ detailAim.image }}</code></dd>
+              </template>
               <template v-if="detailNgc">
                 <dt>NGC NIM</dt>
                 <dd>
@@ -742,6 +908,60 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               v-else
               class="text-muted small"
             >Registered by a Blueprint ({{ detailItem.namespace }}/{{ detailItem.name }}).</span>
+          </section>
+        </template>
+
+        <!-- AIM showcase -->
+        <template v-else-if="detailAim">
+          <section>
+            <h4>Details</h4>
+            <dl>
+              <dt>Image</dt><dd><code class="small">{{ detailAim.image }}</code></dd>
+              <dt>Hugging Face id</dt>
+              <dd>
+                <a
+                  :href="hfUrl(detailAim)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >{{ detailAim.model }} <i class="icon icon-external-link" /></a>
+              </dd>
+              <dt>Family</dt><dd>{{ AIM_FAMILY_LABEL[detailAim.family] }}</dd>
+              <dt>Type</dt><dd>{{ detailAim.kind }}</dd>
+              <dt>{{ detailAim.family === 'epyc' ? 'CPUs' : 'GPUs' }}</dt><dd>{{ detailAim.gpus.join(', ') || '—' }}</dd>
+              <dt>Precisions</dt><dd>{{ detailAim.precisions.join(', ') || '—' }}</dd>
+              <dt>Engines</dt><dd>{{ aimEngines(detailAim) }}</dd>
+              <dt>HF token</dt><dd>{{ detailAim.hfTokenRequired ? 'Required (gated model)' : 'Not required' }}</dd>
+              <dt>Tag</dt><dd>{{ detailAim.latestTag }}{{ detailAim.preview ? ' (preview)' : '' }}</dd>
+            </dl>
+          </section>
+          <section>
+            <h4>Deploy</h4>
+            <Banner color="info">
+              <span>{{ aimRunsOn(detailAim) }}. Showcase only: this model is not deployed here. Deploy the AIM through SUSE AI Factory
+                (the AMD pack Blueprints), then use <b>Register model</b> to add it to this catalog and publish it to factories.</span>
+            </Banner>
+            <div class="deploy-row">
+              <button
+                class="btn role-primary"
+                type="button"
+                disabled
+                title="Showcase only"
+              >
+                Deploy AIM
+              </button>
+              <a
+                class="btn role-secondary"
+                :href="hfUrl(detailAim)"
+                target="_blank"
+                rel="noopener noreferrer"
+              >Hugging Face <i class="icon icon-external-link" /></a>
+              <a
+                class="btn role-secondary"
+                :href="AIM_BUILD_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+              >aim-build <i class="icon icon-external-link" /></a>
+            </div>
           </section>
         </template>
 
@@ -1040,6 +1260,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   width: 52px; height: 52px; object-fit: contain; border-radius: 12px; flex-shrink: 0; padding: 8px;
   background: var(--accent-btn); border: 1px solid var(--border); box-shadow: 0 2px 4px rgba(15, 23, 42, .08);
 }
+.tile-logo.placeholder.amd { font-size: 14px; font-weight: 800; letter-spacing: .5px; }
+.tile-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tile-badges:empty { display: none; }
+.vendor-badge, .router-badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 16px; padding: 1px 8px; border-radius: 10px; }
+.vendor-badge { --vendor: #6c757d; color: var(--vendor); border: 1px solid var(--vendor); background: color-mix(in srgb, var(--vendor) 12%, transparent); }
+.vendor-badge.off { opacity: .7; border-style: dashed; }
+.router-badge { color: var(--primary); border: 1px solid var(--primary); }
 .tile-logo.placeholder { display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 20px; color: var(--primary); }
 .tile-info { flex: 1; min-width: 0; }
 .tile-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--body-text); word-break: break-word; }

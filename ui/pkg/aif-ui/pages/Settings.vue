@@ -9,6 +9,7 @@ import { Checkbox }     from '@components/Form/Checkbox';
 import LabeledSelect    from '@shell/components/form/LabeledSelect';
 import SecretSelector   from '@shell/components/form/SecretSelector';
 import RegistryConnectionStatus from './components/RegistryConnectionStatus.vue';
+import VendorPacks from '../components/VendorPacks.vue';
 import { getSettings, putSettings, validateCredentials } from '../utils/operator-api';
 import {
   loadOperatorConfig, getOperatorNamespace, isOperatorNotFound, operatorErrorMessage,
@@ -65,6 +66,7 @@ export default {
     LabeledSelect,
     SecretSelector,
     RegistryConnectionStatus,
+    VendorPacks,
   },
 
   async fetch() {
@@ -1602,6 +1604,9 @@ export default {
           @click="save"
         />
       </div>
+
+      <!-- Modules → Token Factory → Vendor packs: own data (ConfigMaps) and own Apply -->
+      <VendorPacks />
     </div>
   </div>
 </template>

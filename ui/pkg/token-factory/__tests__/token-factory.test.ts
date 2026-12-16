@@ -206,7 +206,9 @@ describe('catalog registration', () => {
     expect(call.url).toBe('/k8s/clusters/c-1/api/v1/namespaces/ns-models/configmaps');
     expect(call.data.metadata).toEqual({
       name:   'tf-catalog-glm-5-3-flash',
-      labels: { 'token-factory.suse.com/catalog': 'platform', 'token-factory.suse.com/engine': 'nim-pool', 'token-factory.suse.com/registered-by': 'ui' },
+      labels: {
+        'token-factory.suse.com/catalog': 'platform', 'token-factory.suse.com/engine': 'nim-pool', 'token-factory.suse.com/registered-by': 'ui', 'token-factory.suse.com/vendor': 'nvidia',
+      },
     });
     expect(call.data.data).toEqual({
       name: 'glm-5.3-flash', displayName: 'GLM 5.3 Flash', engine: 'nim-pool', modality: 'chat', servedModel: 'zai-org/glm-5.3-flash', apiBase: 'http://glm:8000/v1', maxModelLen: '32768', vendor: 'Z.ai', ngcResource: 'nim/zai-org/glm-5.3-flash',

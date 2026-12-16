@@ -60,6 +60,10 @@ vi.mock('../components/RegistryConnectionStatus.vue', () => ({
   },
 }));
 
+vi.mock('../../components/VendorPacks.vue', () => ({
+  default: { name: 'VendorPacks', template: '<div class="vendor-packs" />' },
+}));
+
 vi.mock('@shell/components/AsyncButton', () => ({
   default: { template: '<button><slot /></button>' },
 }));

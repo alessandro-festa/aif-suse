@@ -14,8 +14,12 @@ import SecretOnce from '../components/SecretOnce.vue';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
   deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
-  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier,
+  listPlatformCatalog, catalogEntryFor,
+  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
 } from '../services/token-factory';
+import {
+  loadPacks, resolvePacks, vendorBadge, type PackState, type VendorBadge
+} from '../services/packs';
 import {
   fmtAgo, fmtDate, fmtInt, fmtMoney, fmtPrice, fmtTokens, phaseColor, phaseIcon
 } from '../utils/format';
@@ -74,8 +78,33 @@ async function load(initial = false) {
   }
 }
 
+// Vendor badges on offerings: the catalog entry behind each offering and the vendor-pack modes.
+// Best effort; offerings render without badges when either cannot be read.
+const catalogEntries = ref<CatalogEntry[]>([]);
+const packState = ref<PackState>(resolvePacks([], null));
+
+async function loadVendorInfo() {
+  const f = factory.value;
+
+  if (!f) return;
+  const [entries, p] = await Promise.all([listPlatformCatalog(store, [...new Set(['local', f.cluster])]).catch(() => []), loadPacks(store)]);
+
+  catalogEntries.value = entries;
+  packState.value = p;
+}
+
+const offeringBadge = (o: Offering): VendorBadge | null => {
+  const e = catalogEntryFor(o, catalogEntries.value);
+
+  return e ? vendorBadge(e.vendor, packState.value) : null;
+};
+const isRouterOffering = (o: Offering) => o.engine === 'vllm-sr' || catalogEntryFor(o, catalogEntries.value)?.data.engine === 'vllm-sr';
+
 watch(days, () => load());
-onMounted(() => load(true));
+onMounted(async() => {
+  await load(true);
+  loadVendorInfo();
+});
 
 const tenantById = computed(() => new Map((data.value?.tenants || []).map(t => [t.id, t])));
 const selectedTenant = computed(() => (selected.value ? tenantById.value.get(selected.value) || null : null));
@@ -674,7 +703,16 @@ function back() {
                                 :aria-label="`Allow ${ o.id }`"
                               >
                             </td>
-                            <td><code>{{ o.id }}</code></td>
+                            <td>
+                              <code>{{ o.id }}</code>
+                              <span
+                                v-if="offeringBadge(o)"
+                                class="vendor-badge"
+                                :class="{ off: offeringBadge(o)?.off }"
+                                :style="{ '--vendor': offeringBadge(o)?.color }"
+                                :title="offeringBadge(o)?.off ? `The ${ offeringBadge(o)?.label } vendor pack is off` : `${ offeringBadge(o)?.label } accelerators`"
+                              >{{ offeringBadge(o)?.label }}<template v-if="offeringBadge(o)?.off"> · pack off</template></span>
+                            </td>
                             <td class="num text-muted">
                               {{ fmtPrice(o.inputPerM) }} / {{ fmtPrice(o.outputPerM) }}
                             </td>
@@ -966,6 +1004,17 @@ function back() {
               >
                 <td class="name">
                   {{ o.displayName }}
+                  <span
+                    v-if="offeringBadge(o)"
+                    class="vendor-badge"
+                    :class="{ off: offeringBadge(o)?.off }"
+                    :style="{ '--vendor': offeringBadge(o)?.color }"
+                    :title="offeringBadge(o)?.off ? `The ${ offeringBadge(o)?.label } vendor pack is off` : `${ offeringBadge(o)?.label } accelerators`"
+                  >{{ offeringBadge(o)?.label }}<template v-if="offeringBadge(o)?.off"> · pack off</template></span>
+                  <span
+                    v-if="isRouterOffering(o)"
+                    class="router-badge"
+                  >Router</span>
                 </td><td><code>{{ o.id }}</code></td><td>{{ o.engine || '—' }}</td>
                 <td class="num">
                   {{ fmtPrice(o.inputPerM) }}
@@ -1387,6 +1436,10 @@ function back() {
 </template>
 
 <style scoped>
+.vendor-badge, .router-badge { display: inline-flex; align-items: center; margin-left: 6px; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; border-radius: 10px; vertical-align: middle; }
+.vendor-badge { --vendor: #6c757d; color: var(--vendor); border: 1px solid var(--vendor); background: color-mix(in srgb, var(--vendor) 12%, transparent); }
+.vendor-badge.off { color: var(--warning); border: 1px dashed var(--warning); background: none; }
+.router-badge { color: var(--primary); border: 1px solid var(--primary); }
 .rates-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .rates-head h4 { margin: 0; }
 .all-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
