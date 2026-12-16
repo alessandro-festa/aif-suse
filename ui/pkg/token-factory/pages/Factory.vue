@@ -11,6 +11,8 @@ import Loading from '@shell/components/Loading';
 import StackedBars from '../components/StackedBars.vue';
 import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
+import RouterSettings from '../components/RouterSettings.vue';
+import { isRouterOffering as routerOffering } from '../services/router';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
   deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
@@ -98,7 +100,10 @@ const offeringBadge = (o: Offering): VendorBadge | null => {
 
   return e ? vendorBadge(e.vendor, packState.value) : null;
 };
-const isRouterOffering = (o: Offering) => o.engine === 'vllm-sr' || catalogEntryFor(o, catalogEntries.value)?.data.engine === 'vllm-sr';
+const isRouterOffering = (o: Offering) => routerOffering(o, catalogEntryFor(o, catalogEntries.value));
+/** Offering whose Router settings drawer is open. */
+const routerFor = ref<string | null>(null);
+const routerOfferingOpen = computed(() => (routerFor.value ? data.value?.offerings.find(o => o.id === routerFor.value) || null : null));
 
 watch(days, () => load());
 onMounted(async() => {
@@ -1024,7 +1029,15 @@ function back() {
                 <td class="text-muted small">
                   {{ o.dbModel ? 'Published from the catalog' : 'Blueprint values' }}
                 </td>
-                <td class="num">
+                <td class="num row-actions">
+                  <button
+                    v-if="isRouterOffering(o)"
+                    class="btn btn-sm role-secondary"
+                    type="button"
+                    @click="routerFor = o.id"
+                  >
+                    Router settings
+                  </button>
                   <button
                     v-if="o.dbModel"
                     class="btn btn-sm role-link danger"
@@ -1305,6 +1318,19 @@ function back() {
       </div>
     </AppModal>
 
+    <!-- Router settings (offering auto) -->
+    <transition name="tf-drawer">
+      <RouterSettings
+        v-if="routerOfferingOpen && factory"
+        :factory="factory"
+        :offering="routerOfferingOpen"
+        :entries="catalogEntries"
+        :packs="packState"
+        @close="routerFor = null"
+        @priced="load()"
+      />
+    </transition>
+
     <!-- Create / edit tier -->
     <AppModal
       v-if="tierEdit.show"
@@ -1512,4 +1538,6 @@ tr.selected > td { background: var(--body-bg); }
 .phase { font-size: 13px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 32px; }
+.tf-drawer-enter-active, .tf-drawer-leave-active { transition: transform .3s ease; }
+.tf-drawer-enter-from, .tf-drawer-leave-to { transform: translateX(100%); }
 </style>

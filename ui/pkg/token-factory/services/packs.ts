@@ -13,6 +13,16 @@ export const VENDOR_LABEL = 'token-factory.suse.com/vendor';
 
 export type PackMode = 'Off' | 'CatalogOnly' | 'Enabled';
 
+/** Hardware detection on a cluster (pack.yaml `detect`): any match = the vendor's GPUs are present. */
+export interface PackDetect {
+  /** "key=value" (or "key" = label present) */
+  nodeLabels:  string[];
+  /** node status.allocatable keys */
+  allocatable: string[];
+  /** ResourceSlice spec.driver values */
+  draDrivers:  string[];
+}
+
 export interface Pack {
   vendor:      string;
   displayName: string;
@@ -20,6 +30,7 @@ export interface Pack {
   order:       number;
   /** Model catalog shown as cards in Catalog (the package ships the data for ngc and aim). */
   catalog:     { id: string; label: string } | null;
+  detect:      PackDetect;
   mode:        PackMode;
 }
 
@@ -39,9 +50,11 @@ const NEUTRAL_COLOR = '#6C757D';
 export const BUILTIN_PACKS: Omit<Pack, 'mode'>[] = [
   {
     vendor: 'nvidia', displayName: 'NVIDIA', color: VENDOR_FALLBACK_COLOR.nvidia, order: 1, catalog: { id: 'ngc', label: 'NVIDIA NGC catalog' },
+    detect: { nodeLabels: ['nvidia.com/gpu.present=true', 'feature.node.kubernetes.io/pci-10de.present=true'], allocatable: ['nvidia.com/gpu'], draDrivers: ['gpu.nvidia.com'] },
   },
   {
     vendor: 'amd', displayName: 'AMD', color: VENDOR_FALLBACK_COLOR.amd, order: 2, catalog: { id: 'aim', label: 'AMD AIM catalog' },
+    detect: { nodeLabels: ['feature.node.kubernetes.io/amd-gpu=true', 'feature.node.kubernetes.io/pci-1002.present=true'], allocatable: ['amd.com/gpu'], draDrivers: [] },
   },
 ];
 
@@ -64,8 +77,12 @@ export function parsePack(raw: unknown): Omit<Pack, 'mode'> | null {
   const builtin = BUILTIN_PACKS.find(b => b.vendor === vendor);
   const cat = p.catalog && typeof p.catalog.id === 'string' ? { id: p.catalog.id, label: String(p.catalog.label || p.catalog.id) } : (builtin?.catalog || null);
 
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : []);
+  const detect: PackDetect = p.detect && typeof p.detect === 'object' ? { nodeLabels: strs(p.detect.nodeLabels), allocatable: strs(p.detect.allocatable), draDrivers: strs(p.detect.draDrivers) } : (builtin?.detect || { nodeLabels: [], allocatable: [], draDrivers: [] });
+
   return {
     vendor,
+    detect,
     displayName: String(p.displayName || builtin?.displayName || vendor),
     color:       typeof p.color === 'string' && p.color ? p.color : (VENDOR_FALLBACK_COLOR[vendor] || NEUTRAL_COLOR),
     order:       Number.isFinite(Number(p.order)) ? Number(p.order) : 99,

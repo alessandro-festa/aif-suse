@@ -20,7 +20,7 @@ export const TF_FACTORY_BLUEPRINT = 'tf-factory';
 export const TF_CATALOG_LABEL = 'token-factory.suse.com/catalog';
 const LITELLM_SERVICE = 'http:litellm:4000';
 const CREDENTIALS_SECRET = 'tf-credentials';
-const REQUEST_TIMEOUT = 20000;
+export const REQUEST_TIMEOUT = 20000;
 
 // ---------- types ----------
 
@@ -242,7 +242,7 @@ export async function listFactories(store: Dispatchable): Promise<Factory[]> {
 
 const keyCache = new Map<string, Promise<string>>();
 
-function k8sBase(cluster: string): string {
+export function k8sBase(cluster: string): string {
   return `/k8s/clusters/${ encodeURIComponent(cluster || 'local') }`;
 }
 
@@ -273,9 +273,9 @@ export function forgetFactoryCredentials(): void {
   keyCache.clear();
 }
 
-async function litellm(
+export async function litellm(
   store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace'>, path: string,
-  opts: { method?: string; query?: Record<string, string>; body?: unknown } = {},
+  opts: { method?: string; query?: Record<string, string>; body?: unknown; timeout?: number } = {},
 ): Promise<any> {
   const key = await masterKey(store, f);
   const qs = opts.query ? `?${ new URLSearchParams(opts.query).toString() }` : '';
@@ -283,7 +283,7 @@ async function litellm(
   const req: Record<string, any> = {
     url:     `${ k8sBase(f.cluster) }/api/v1/namespaces/${ encodeURIComponent(f.namespace) }/services/${ LITELLM_SERVICE }/proxy${ path }${ qs }`,
     method,
-    timeout: REQUEST_TIMEOUT,
+    timeout: opts.timeout || REQUEST_TIMEOUT,
     // Rancher consumes Authorization; LiteLLM also accepts this header.
     headers: { Accept: 'application/json', 'x-litellm-api-key': key, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) },
   };

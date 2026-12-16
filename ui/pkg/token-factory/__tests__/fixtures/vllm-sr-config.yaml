@@ -1,0 +1,161 @@
+entrypoints:
+- default: true
+  model_names:
+  - auto
+  recipe: default
+global:
+  router:
+    skip_processing:
+      enabled: false
+  services:
+    api:
+      batch_classification:
+        max_batch_size: 100
+        metrics:
+          detailed_goroutine_tracking: true
+          duration_buckets:
+          - 0.001
+          - 0.005
+          - 0.01
+          - 0.025
+          - 0.05
+          - 0.1
+          - 0.25
+          - 0.5
+          - 1
+          - 2.5
+          - 5
+          - 10
+          - 30
+          enabled: true
+          high_resolution_timing: false
+          sample_rate: 1
+          size_buckets:
+          - 1
+          - 2
+          - 5
+          - 10
+          - 20
+          - 50
+          - 100
+          - 200
+    observability:
+      tracing:
+        enabled: false
+        exporter:
+          endpoint: jaeger:4317
+          insecure: true
+          type: otlp
+        provider: opentelemetry
+        resource:
+          deployment_environment: development
+          service_name: vllm-semantic-router
+          service_version: v0.5.0
+        sampling:
+          rate: 0.1
+          type: probabilistic
+    response_api:
+      enabled: false
+      max_responses: 1000
+      store_backend: memory
+      ttl_seconds: 86400
+  stores:
+    response_cache:
+      backend_type: memory
+      eviction_policy: fifo
+      max_entries: 1000
+      ttl_seconds: 3600
+listeners:
+- address: 0.0.0.0
+  name: http-8899
+  port: 8899
+  timeout: 300s
+providers:
+  defaults:
+    model: qwen3-4b
+    reasoning_effort: high
+  models:
+  - backend_refs:
+    - endpoint: nemotron-3-5-lightning-nim-llm.ns-models.svc.cluster.local:8000
+      name: nim
+      protocol: http
+      provider: vllm
+      weight: 100
+    name: nemotron-3.5-lightning
+    provider_model_id: nvidia/nemotron-3.5-lightning
+    reasoning:
+      default_mode: disabled
+      modes:
+      - enabled
+      - disabled
+      parameter: enable_thinking
+      type: chat_template_kwargs
+  - backend_refs:
+    - endpoint: qwen3-4b-vllm.ns-models.svc.cluster.local:8000
+      name: vllm
+      protocol: http
+      provider: vllm
+      weight: 100
+    name: qwen3-4b
+    provider_model_id: qwen3-4b
+    reasoning:
+      family: qwen3
+recipes:
+- decisions:
+  - description: Math, science and code go to Nemotron 3.5 Lightning with reasoning
+      on
+    modelRefs:
+    - model: nemotron-3.5-lightning
+      use_reasoning: true
+    name: stem-reasoning
+    priority: 20
+    rules:
+      conditions:
+      - name: math
+        type: domain
+      - name: physics
+        type: domain
+      - name: chemistry
+        type: domain
+      - name: computer science
+        type: domain
+      - name: engineering
+        type: domain
+      operator: OR
+  - description: Everything else goes to the small Qwen3-4B, reasoning off
+    modelRefs:
+    - model: qwen3-4b
+      use_reasoning: false
+    name: general-chat
+    priority: 5
+    rules:
+      conditions: []
+      operator: AND
+  name: default
+  signals:
+    domains:
+    - description: Mathematics
+      labels:
+      - math
+      name: math
+    - description: Physics
+      labels:
+      - physics
+      name: physics
+    - description: Chemistry
+      labels:
+      - chemistry
+      name: chemistry
+    - description: Programming and computer science
+      labels:
+      - computer science
+      name: computer science
+    - description: Engineering
+      labels:
+      - engineering
+      name: engineering
+    - description: Everything else
+      labels:
+      - other
+      name: other
+version: v0.5
