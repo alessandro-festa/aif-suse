@@ -971,6 +971,65 @@ export async function unpublishOffering(store: Dispatchable, f: Factory, o: Offe
   await litellm(store, f, '/model/delete', { method: 'POST', body: { id: o.modelId } });
 }
 
+const AIF_API = '/k8s/clusters/local/apis/ai-factory.suse.com/v1alpha1';
+
+/** The litellm `model_list` the factory runs now: its own override, else the Blueprint default. */
+export function effectiveModelList(w: AIWorkload, blueprint: any): any[] {
+  const own = (w.spec.componentValues || []).find(c => c.componentName === 'litellm')?.values?.proxy_config?.model_list;
+
+  if (Array.isArray(own)) return own;
+  const comp = (blueprint?.spec?.components || []).find((c: any) => c.chartName === 'litellm' || c.releaseName === 'litellm');
+
+  return Array.isArray(comp?.values?.proxy_config?.model_list) ? comp.values.proxy_config.model_list : [];
+}
+
+/**
+ * componentValues with `id` dropped from the litellm `model_list`. Helm replaces lists, so the
+ * override carries the full remaining list; other litellm values (ingress, ...) are kept.
+ */
+export function componentValuesWithoutModel(w: AIWorkload, blueprint: any, id: string): NonNullable<AIWorkload['spec']['componentValues']> {
+  const list = effectiveModelList(w, blueprint);
+
+  if (!list.some((m: any) => m?.model_name === id)) throw new Error(`“${ id }” is not in the factory Blueprint values`);
+  const cvs = [...(w.spec.componentValues || [])];
+  const i = cvs.findIndex(c => c.componentName === 'litellm');
+  const cur = i >= 0 ? cvs[i] : { componentName: 'litellm', values: {} };
+  const values = { ...(cur.values || {}) };
+
+  values.proxy_config = { ...(values.proxy_config || {}), model_list: list.filter((m: any) => m?.model_name !== id) };
+  const next = { ...cur, values };
+
+  if (i >= 0) cvs[i] = next; else cvs.push(next);
+
+  return cvs;
+}
+
+/**
+ * Removes an offering that comes from the factory Blueprint values (LiteLLM cannot delete config
+ * models). Writes a `model_list` override into the factory AIWorkload; the gateway restarts (about 30 s).
+ */
+export async function removeBlueprintOffering(store: Dispatchable, f: Factory, o: Offering): Promise<void> {
+  const { name, namespace } = f.workload.metadata;
+  const url = `${ AIF_API }/namespaces/${ namespace }/aiworkloads/${ name }`;
+  const w: AIWorkload = await store.dispatch('rancher/request', { url, timeout: REQUEST_TIMEOUT });
+  const ref = w?.spec?.source?.blueprint;
+
+  if (!ref) throw new Error('The factory is not deployed from a Blueprint');
+  const bps = await store.dispatch('rancher/request', { url: `${ AIF_API }/blueprints`, timeout: REQUEST_TIMEOUT });
+  const want = `${ ref.name }-${ ref.version.replace(/\./g, '-') }`;
+  const bp = (bps?.items || []).find((b: any) => b.metadata?.name === want) ||
+    (bps?.items || []).find((b: any) => b.spec?.version === ref.version && String(b.metadata?.name || '').startsWith(`${ ref.name }-`));
+
+  if (!bp) throw new Error(`Blueprint ${ ref.name } ${ ref.version } not found`);
+  await store.dispatch('rancher/request', {
+    url,
+    method:  'PATCH',
+    headers: { 'Content-Type': 'application/merge-patch+json' },
+    timeout: REQUEST_TIMEOUT,
+    data:    { spec: { componentValues: componentValuesWithoutModel(w, bp, o.id) } },
+  });
+}
+
 // ---------- register catalog entries ----------
 
 export interface EngineCandidate {

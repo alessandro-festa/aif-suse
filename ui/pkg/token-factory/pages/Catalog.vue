@@ -864,7 +864,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
                     <span
                       v-else
                       class="text-muted small"
-                      title="Defined in the factory Blueprint values"
+                      title="Defined in the factory Blueprint values. Remove it from the factory’s Offerings tab."
                     >Blueprint</span>
                   </td>
                 </tr>

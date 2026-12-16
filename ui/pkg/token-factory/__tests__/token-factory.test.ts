@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  hashAccessCode, newAccessCode, loadFactoryData, createTenant, ratedCost, setTenantOfferings, publishOffering, unpublishOffering,
+  hashAccessCode, newAccessCode, loadFactoryData, createTenant, ratedCost, setTenantOfferings, publishOffering, unpublishOffering, componentValuesWithoutModel, effectiveModelList,
   registerCatalogEntry, unregisterCatalogEntry, parseTiers, sortTiers, changeTenantTier, TIERS, type Factory, type Offering, type CatalogEntry,
   routedModelOf, routedDecisionOf, effectiveModelOf, loadLiveMinutes, loadRouterUsage, modelsOf, UNRECORDED_ROUTE, ROUTER_MAX_PAGES,
 } from '../services/token-factory';
@@ -403,5 +403,33 @@ describe('semantic router usage', () => {
     expect(a['nemotron-3.5-lightning']).toBe('var(--tf-s1)');
     expect(a['qwen3-4b']).toBe('var(--tf-s2)');
     expect(a[UNRECORDED_ROUTE]).toBe('var(--tf-unrecorded)');
+  });
+});
+
+describe('removing Blueprint-values offerings', () => {
+  const bp = { spec: { components: [{ chartName: 'litellm', values: { proxy_config: { model_list: [{ model_name: 'nemotron' }, { model_name: 'qwen' }] } } }] } };
+  const ingress = { enabled: true, hosts: [{ host: 'x' }] };
+  const w = (cv: any[] = []) => ({ metadata: { name: 'f', namespace: 'tf-f' }, spec: { source: { sourceType: 'Blueprint' }, componentValues: cv } }) as any;
+
+  it('falls back to the Blueprint list and keeps other litellm values', () => {
+    const cv = componentValuesWithoutModel(w([{ componentName: 'litellm', values: { ingress } }]), bp, 'nemotron');
+
+    expect(cv).toHaveLength(1);
+    expect(cv[0].values?.ingress).toEqual(ingress);
+    expect(cv[0].values?.proxy_config.model_list.map((m: any) => m.model_name)).toEqual(['qwen']);
+  });
+
+  it('uses an existing override and allows an empty list', () => {
+    const w1 = w([{ componentName: 'litellm', values: { proxy_config: { model_list: [{ model_name: 'qwen' }] } } }]);
+
+    expect(effectiveModelList(w1, bp).map((m: any) => m.model_name)).toEqual(['qwen']);
+    expect(componentValuesWithoutModel(w1, bp, 'qwen')[0].values?.proxy_config.model_list).toEqual([]);
+  });
+
+  it('adds a litellm entry when there is none and rejects unknown models', () => {
+    const cv = componentValuesWithoutModel(w([{ componentName: 'other', values: {} }]), bp, 'qwen');
+
+    expect(cv.map(c => c.componentName)).toEqual(['other', 'litellm']);
+    expect(() => componentValuesWithoutModel(w(), bp, 'nope')).toThrow(/not in the factory/);
   });
 });

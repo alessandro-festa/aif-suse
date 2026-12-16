@@ -16,7 +16,7 @@ import RouterSettings from '../components/RouterSettings.vue';
 import { isRouterOffering as routerOffering } from '../services/router';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
-  deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
+  deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, removeBlueprintOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
   listPlatformCatalog, catalogEntryFor, loadLiveMinutes, loadRouterUsage, modelsOf, ROUTER_MODEL_GROUP, ROUTER_MAX_PAGES,
   type ModelPoint, type RouterUsage, type Totals, type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
 } from '../services/token-factory';
@@ -388,7 +388,7 @@ async function saveRates() {
 }
 
 // ---------- confirm-type actions ----------
-type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke' | 'unpublish' | 'deleteTier'; tenant?: TenantRow; key?: ApiKey; offering?: Offering; tier?: Tier };
+type Action = { kind: 'rotate' | 'suspend' | 'resume' | 'delete' | 'revoke' | 'unpublish' | 'removeBlueprint' | 'deleteTier'; tenant?: TenantRow; key?: ApiKey; offering?: Offering; tier?: Tier };
 const confirm = reactive<{ action: Action | null; busy: boolean; error: string; code: string }>({ action: null, busy: false, error: '', code: '' });
 
 const confirmText = computed(() => {
@@ -404,6 +404,7 @@ const confirmText = computed(() => {
   case 'delete': return { title: 'Delete tenant', body: `Deletes ${ t } and all of its API keys. Applications using them get 401 at once. Spend logs are kept for chargeback.`, button: 'Delete tenant', danger: true };
   case 'deleteTier': return { title: 'Delete tier', body: `Removes tier “${ a.tier?.name }”. No tenant uses it; keys created with it keep their limits.`, button: 'Delete tier', danger: true };
   case 'unpublish': return { title: 'Unpublish offering', body: `Removes “${ a.offering?.id }” from this factory now. Tenants calling it get an error; their keys keep working for other offerings. The catalog entry is kept.`, button: 'Unpublish', danger: true };
+  case 'removeBlueprint': return { title: 'Remove offering from factory', body: `“${ a.offering?.id }” comes from the factory Blueprint values, so it is removed by overriding the factory's model list. The gateway restarts (about 30 s) and tenants calling it get an error; their keys keep working for other offerings. The engine keeps running. To offer it again, publish it from the catalog.`, button: 'Remove', danger: true };
   case 'revoke': return { title: 'Revoke API key', body: `Revokes “${ a.key?.alias || a.key?.keyName }” of ${ tenantById.value.get(a.key?.teamId || '')?.displayName || 'this tenant' }. Requests with it fail within the gateway cache TTL (30 s).`, button: 'Revoke key', danger: true };
   }
 
@@ -435,6 +436,7 @@ async function runConfirm() {
     }
     if (a.kind === 'revoke' && a.key) await revokeKey(store, f, a.key.token);
     if (a.kind === 'unpublish' && a.offering) await unpublishOffering(store, f, a.offering);
+    if (a.kind === 'removeBlueprint' && a.offering) await removeBlueprintOffering(store, f, a.offering);
     if (a.kind === 'deleteTier' && a.tier) await saveTiers(store, f, tiers.value.filter(x => x.name !== a.tier?.name));
     notice.value = `${ confirmText.value.button }: done.`;
     confirm.action = null;
@@ -1452,6 +1454,15 @@ function back() {
                     @click="ask({ kind: 'unpublish', offering: o })"
                   >
                     Unpublish
+                  </button>
+                  <button
+                    v-else
+                    class="btn btn-sm role-link danger"
+                    type="button"
+                    title="Defined in the factory Blueprint values: removing it overrides the factory's model list"
+                    @click="ask({ kind: 'removeBlueprint', offering: o })"
+                  >
+                    Remove
                   </button>
                 </td>
               </tr>
