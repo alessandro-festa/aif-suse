@@ -17,15 +17,16 @@ import { isRouterOffering as routerOffering } from '../services/router';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
   deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
-  listPlatformCatalog, catalogEntryFor,
-  type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
+  listPlatformCatalog, catalogEntryFor, loadLiveMinutes, loadRouterUsage, modelsOf, ROUTER_MODEL_GROUP, ROUTER_MAX_PAGES,
+  type ModelPoint, type RouterUsage, type Totals, type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
 } from '../services/token-factory';
 import {
   loadPacks, resolvePacks, vendorBadge, type PackState, type VendorBadge
 } from '../services/packs';
 import {
-  fmtAgo, fmtDate, fmtInt, fmtMoney, fmtPrice, fmtTokens, phaseColor, phaseIcon
+  fmtAgo, fmtDate, fmtInt, fmtMoney, fmtPrice, fmtTokens, modelColors, phaseColor, phaseIcon, UNRECORDED_MODEL
 } from '../utils/format';
+import type { BarSeries } from '../components/StackedBars.vue';
 import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 
 const vm = getCurrentInstance()!.proxy as any;
@@ -113,6 +114,74 @@ onMounted(async() => {
   await load(true);
   loadVendorInfo();
 });
+
+// ---------- usage by model: live minutes and the semantic router ----------
+// The daily activity API only knows the offering "auto"; the request log (spend logs) carries the
+// model the router picked (tf-factory >= 0.2.0), so these views read it on demand in the Usage tab.
+const live = ref<ModelPoint[]>([]);
+const liveError = ref('');
+const liveSplit = ref<'total' | 'model'>('total');
+const router = ref<RouterUsage | null>(null);
+const routerError = ref('');
+const routerLoading = ref(false);
+const autoRowOpen = ref(true);
+const hasRouter = computed(() => (data.value?.offerings || []).some(o => o.id === ROUTER_MODEL_GROUP));
+
+async function loadUsageExtras() {
+  const f = factory.value;
+
+  if (!f || !data.value || tab.value !== 'usage') return;
+  liveError.value = '';
+  const liveP = loadLiveMinutes(store, f).then((p) => {
+    live.value = p;
+  }, (e) => {
+    liveError.value = errMsg(e, 'Cannot read the request log');
+  });
+
+  if (hasRouter.value) {
+    routerLoading.value = true;
+    routerError.value = '';
+    const routerP = loadRouterUsage(store, f, days.value, new Date(), data.value.tenants).then((u) => {
+      router.value = u;
+    }, (e) => {
+      routerError.value = errMsg(e, 'Cannot read the semantic router usage');
+    }).finally(() => {
+      routerLoading.value = false;
+    });
+
+    await Promise.all([liveP, routerP]);
+  } else {
+    router.value = null;
+    await liveP;
+  }
+}
+
+// Reload when the Usage tab opens and after every data load (refresh, window change, actions).
+watch([tab, data], () => loadUsageExtras());
+
+const minuteLabel = (d: string) => new Date(`${ d }:00Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const liveModels = computed(() => modelsOf(live.value));
+/** One colour per model across every chart of the page (assigned by name, not by rank). */
+const colors = computed(() => modelColors([
+  ...(data.value?.offerings || []).map(o => o.id).filter(id => id !== ROUTER_MODEL_GROUP),
+  ...(router.value?.models || []), ...liveModels.value,
+]));
+const colorOf = (m: string) => colors.value[m] || 'var(--tf-other)';
+const seriesOf = (models: string[]): BarSeries[] => models.map(m => ({ key: m, label: m, color: colorOf(m) }));
+const liveSeries = computed(() => (liveSplit.value === 'model' ? seriesOf(liveModels.value) : null));
+const liveTotal = computed(() => live.value.reduce((a, p) => a + p.totalTokens, 0));
+const pct = (v: number) => `${ Math.round(v * 100) }%`;
+const routerRecorded = computed(() => (router.value?.byModel || []).filter(m => m.recorded));
+/** "qwen3-4b 62% · nemotron-3.5-lightning 38%" (share of the recorded routed requests). */
+const routedShares = computed(() => {
+  const rec = routerRecorded.value;
+  const n = rec.reduce((a, m) => a + m.requests, 0);
+
+  return rec.map(m => ({ ...m, share: n ? m.requests / n : 0 }));
+});
+const maxOf = (xs: number[]) => Math.max(1, ...xs);
+const tenantCell = (byModel: Record<string, Totals>, m: string) => byModel[m] || null;
+
 
 const tenantById = computed(() => new Map((data.value?.tenants || []).map(t => [t.id, t])));
 const selectedTenant = computed(() => (selected.value ? tenantById.value.get(selected.value) || null : null));
@@ -846,6 +915,56 @@ function back() {
             <h3>Daily tokens</h3>
             <StackedBars :days="data.usage.daily" />
           </div>
+          <div class="box">
+            <div class="box-head">
+              <h3>Tokens per minute, last hour</h3>
+              <div
+                class="seg"
+                role="radiogroup"
+                aria-label="Split"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="liveSplit === 'total'"
+                  :class="{ on: liveSplit === 'total' }"
+                  @click="liveSplit = 'total'"
+                >
+                  Total
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="liveSplit === 'model'"
+                  :class="{ on: liveSplit === 'model' }"
+                  title="Stack tokens by model; semantic-router (auto) traffic shows as the model it was routed to"
+                  @click="liveSplit = 'model'"
+                >
+                  By model
+                </button>
+              </div>
+            </div>
+            <Banner
+              v-if="liveError"
+              color="warning"
+            >
+              {{ liveError }}
+            </Banner>
+            <template v-else>
+              <StackedBars
+                :days="live"
+                :label="minuteLabel"
+                :series="liveSeries"
+                :title="liveSeries ? 'Tokens per minute by model' : 'Input and output tokens per minute'"
+              />
+              <p
+                v-if="!liveTotal"
+                class="text-muted small"
+              >
+                No requests in the last hour.
+              </p>
+            </template>
+          </div>
           <div class="grid2">
             <div class="box">
               <h3>By tenant</h3>
@@ -889,24 +1008,309 @@ function back() {
                 v-else
                 class="share"
               >
-                <tr
+                <template
                   v-for="s in data.usage.byModel"
                   :key="s.id"
                 >
-                  <td class="lbl">
-                    {{ s.label }}
-                  </td>
-                  <td class="bar">
-                    <i :style="{ width: (100 * s.totalTokens / maxSlice(data.usage.byModel)) + '%' }" />
-                  </td>
-                  <td class="num">
-                    {{ fmtTokens(s.totalTokens) }}
-                  </td><td class="num text-muted">
-                    {{ fmtInt(s.requests) }} req
-                  </td>
-                </tr>
+                  <tr>
+                    <td class="lbl">
+                      <template v-if="s.id === ROUTER_MODEL_GROUP && routedShares.length">
+                        <button
+                          type="button"
+                          class="expander"
+                          :aria-expanded="autoRowOpen"
+                          :title="autoRowOpen ? 'Hide routed models' : 'Show routed models'"
+                          @click="autoRowOpen = !autoRowOpen"
+                        >
+                          <i
+                            class="icon"
+                            :class="autoRowOpen ? 'icon-chevron-down' : 'icon-chevron-right'"
+                            aria-hidden="true"
+                          />
+                          {{ s.label }}
+                        </button>
+                        <span class="router-badge">Router</span>
+                      </template>
+                      <template v-else>
+                        {{ s.label }}
+                      </template>
+                    </td>
+                    <td class="bar">
+                      <i :style="{ width: (100 * s.totalTokens / maxSlice(data.usage.byModel)) + '%' }" />
+                    </td>
+                    <td class="num">
+                      {{ fmtTokens(s.totalTokens) }}
+                    </td><td class="num text-muted">
+                      {{ fmtInt(s.requests) }} req
+                    </td>
+                  </tr>
+                  <template v-if="s.id === ROUTER_MODEL_GROUP && autoRowOpen">
+                    <tr
+                      v-for="m in routedShares"
+                      :key="`auto-${ m.model }`"
+                      class="sub"
+                    >
+                      <td class="lbl">
+                        <span aria-hidden="true">→ </span><i
+                          class="dot"
+                          :style="{ background: colorOf(m.model) }"
+                        /> {{ m.model }}
+                      </td>
+                      <td class="bar">
+                        <i :style="{ width: (100 * m.totalTokens / maxSlice(data.usage.byModel)) + '%', background: colorOf(m.model) }" />
+                      </td>
+                      <td class="num">
+                        {{ fmtTokens(m.totalTokens) }}
+                      </td><td class="num text-muted">
+                        {{ pct(m.share) }} of routed req
+                      </td>
+                    </tr>
+                    <tr
+                      v-if="router && router.unrecorded"
+                      class="sub"
+                    >
+                      <td
+                        class="lbl text-muted"
+                        colspan="4"
+                      >
+                        <span aria-hidden="true">→ </span>{{ fmtInt(router.unrecorded) }} request(s) without a recorded route
+                      </td>
+                    </tr>
+                  </template>
+                </template>
               </table>
             </div>
+          </div>
+          <div
+            v-if="hasRouter"
+            class="box router-usage"
+          >
+            <div class="box-head">
+              <h3>Semantic router <span class="router-badge">auto</span></h3>
+              <span
+                v-if="routerLoading"
+                class="text-muted small"
+              >Reading the request log…</span>
+            </div>
+            <p class="text-muted small intro">
+              Which model the vLLM Semantic Router picked for the requests to the offering <code>auto</code>, last {{ days }} days.
+            </p>
+            <Banner
+              v-if="routerError"
+              color="warning"
+            >
+              {{ routerError }}
+            </Banner>
+            <template v-else-if="router">
+              <Banner
+                v-if="router.truncated"
+                color="warning"
+              >
+                More than {{ fmtInt(ROUTER_MAX_PAGES * 100) }} router requests in this window: the figures below cover only the first {{ fmtInt(ROUTER_MAX_PAGES * 100) }} that the gateway returned.
+              </Banner>
+              <p
+                v-if="router.unrecorded"
+                class="note small"
+              >
+                {{ fmtInt(router.unrecorded) }} earlier request(s) were made before routing was recorded (tf-factory &lt; 0.2.0); they show as “{{ UNRECORDED_MODEL }}”.
+              </p>
+              <p
+                v-if="!router.totals.requests"
+                class="text-muted"
+              >
+                No requests to <code>auto</code> in this window.
+              </p>
+              <template v-else>
+                <div class="route-cards">
+                  <div
+                    v-for="m in router.byModel"
+                    :key="m.model"
+                    class="route-card"
+                    :class="{ muted: !m.recorded }"
+                  >
+                    <div class="rc-name">
+                      <i
+                        class="dot"
+                        :style="{ background: colorOf(m.model) }"
+                      /> {{ m.model }}
+                    </div>
+                    <div class="rc-value">
+                      {{ pct(m.requestShare) }} <small>of requests</small>
+                    </div>
+                    <div class="rc-foot">
+                      {{ fmtInt(m.requests) }} req · {{ fmtTokens(m.totalTokens) }} tokens ({{ pct(m.tokenShare) }}) · {{ fmtMoney(m.spend) }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid2 mt-10">
+                  <div>
+                    <h4>Requests by routed model</h4>
+                    <table class="share">
+                      <tr
+                        v-for="m in router.byModel"
+                        :key="m.model"
+                      >
+                        <td class="lbl">
+                          <i
+                            class="dot"
+                            :style="{ background: colorOf(m.model) }"
+                          /> {{ m.model }}
+                        </td>
+                        <td class="bar">
+                          <i :style="{ width: (100 * m.requests / maxOf(router.byModel.map(x => x.requests))) + '%', background: colorOf(m.model) }" />
+                        </td>
+                        <td class="num">
+                          {{ fmtInt(m.requests) }}
+                        </td><td class="num text-muted">
+                          {{ pct(m.requestShare) }}
+                        </td>
+                      </tr>
+                    </table>
+                    <h4 class="mt-10">
+                      Tokens by routed model
+                    </h4>
+                    <table class="share">
+                      <tr
+                        v-for="m in router.byModel"
+                        :key="m.model"
+                      >
+                        <td class="lbl">
+                          <i
+                            class="dot"
+                            :style="{ background: colorOf(m.model) }"
+                          /> {{ m.model }}
+                        </td>
+                        <td class="bar">
+                          <i :style="{ width: (100 * m.totalTokens / maxOf(router.byModel.map(x => x.totalTokens))) + '%', background: colorOf(m.model) }" />
+                        </td>
+                        <td class="num">
+                          {{ fmtTokens(m.totalTokens) }}
+                        </td><td class="num text-muted">
+                          {{ pct(m.tokenShare) }}
+                        </td>
+                      </tr>
+                    </table>
+                  </div>
+                  <div>
+                    <h4>By rule</h4>
+                    <p
+                      v-if="!router.byDecision.length"
+                      class="text-muted small"
+                    >
+                      No recorded routing decisions yet.
+                    </p>
+                    <table
+                      v-else
+                      class="sortable-table inner"
+                    >
+                      <thead>
+                        <tr>
+                          <th>Rule</th><th>Model</th><th class="num">
+                            Requests
+                          </th><th class="num">
+                            Tokens
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          v-for="d in router.byDecision"
+                          :key="`${ d.decision }/${ d.model }`"
+                        >
+                          <td><code>{{ d.decision }}</code></td>
+                          <td>
+                            <i
+                              class="dot"
+                              :style="{ background: colorOf(d.model) }"
+                            /> {{ d.model }}
+                          </td>
+                          <td class="num">
+                            {{ fmtInt(d.requests) }}
+                          </td>
+                          <td class="num">
+                            {{ fmtTokens(d.totalTokens) }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <h4 class="mt-20">
+                  Daily tokens by routed model
+                </h4>
+                <StackedBars
+                  :days="router.daily"
+                  :series="seriesOf(router.models)"
+                  title="Daily tokens by routed model"
+                />
+
+                <h4 class="mt-20">
+                  By tenant
+                </h4>
+                <table class="sortable-table inner">
+                  <thead>
+                    <tr>
+                      <th>Tenant</th>
+                      <th
+                        v-for="m in router.models"
+                        :key="m"
+                        class="num"
+                      >
+                        <i
+                          class="dot"
+                          :style="{ background: colorOf(m) }"
+                        /> {{ m }}
+                      </th>
+                      <th class="num">
+                        Total
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="t in router.byTenant"
+                      :key="t.id"
+                    >
+                      <td>
+                        {{ t.label }}
+                        <div class="tenant-split">
+                          <i
+                            v-for="m in router.models.filter(x => t.byModel[x])"
+                            :key="m"
+                            :style="{ flexGrow: t.byModel[m].requests, background: colorOf(m) }"
+                            :title="`${ m }: ${ pct(t.byModel[m].requests / Math.max(1, t.totals.requests)) } of requests`"
+                          />
+                        </div>
+                      </td>
+                      <td
+                        v-for="m in router.models"
+                        :key="m"
+                        class="num"
+                      >
+                        <template v-if="tenantCell(t.byModel, m)">
+                          {{ fmtInt(tenantCell(t.byModel, m)?.requests || 0) }} req
+                          <div class="text-muted small">
+                            {{ fmtTokens(tenantCell(t.byModel, m)?.totalTokens || 0) }} tok · {{ pct((tenantCell(t.byModel, m)?.requests || 0) / Math.max(1, t.totals.requests)) }}
+                          </div>
+                        </template>
+                        <span
+                          v-else
+                          class="text-muted"
+                        >—</span>
+                      </td>
+                      <td class="num">
+                        {{ fmtInt(t.totals.requests) }} req
+                        <div class="text-muted small">
+                          {{ fmtTokens(t.totals.totalTokens) }} tok
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </template>
+            </template>
           </div>
           <div class="box">
             <h3>Top API keys</h3>
@@ -1537,6 +1941,29 @@ tr.selected > td { background: var(--body-bg); }
 .share .lbl { width: 32%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .share .bar { width: 40%; }
 .share .bar i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--tf-magnitude); min-width: 2px; }
+.box-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.box-head h3 { margin: 0; display: flex; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 6px 12px; cursor: pointer; color: var(--body-text); font-size: 13px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: var(--primary); color: var(--primary-text, #fff); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 2px; }
+.expander { background: none; border: 0; padding: 0; cursor: pointer; color: var(--body-text); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.expander .icon { font-size: 12px; color: var(--muted); }
+.share tr.sub td { padding-top: 3px; padding-bottom: 3px; font-size: 12px; }
+.share tr.sub .lbl { padding-left: 18px; }
+.router-usage .intro { margin: 0 0 10px; }
+.router-usage h4 { margin-bottom: 6px; }
+.note { border-left: 3px solid var(--info, var(--primary)); padding: 4px 10px; margin: 0 0 10px; background: var(--body-bg); }
+.route-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.route-card { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: var(--body-bg); }
+.route-card.muted { border-style: dashed; }
+.rc-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.rc-value small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.rc-foot { font-size: 12px; color: var(--muted); }
+.tenant-split { display: flex; gap: 2px; height: 6px; margin-top: 4px; max-width: 200px; }
+.tenant-split i { display: block; min-width: 2px; border-radius: 2px; }
 .modal-body { padding: 20px 24px; }
 .modal-body h3 { margin-bottom: 12px; }
 .form { display: flex; flex-direction: column; gap: 26px; margin: 10px 0 6px; }

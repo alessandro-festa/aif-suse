@@ -13,12 +13,13 @@ import { clusterName, loadClusterNames } from '../services/clusters';
 import StackedBars from '../components/StackedBars.vue';
 import {
   listFactories, loadFactorySummary, loadLiveMinutes, createFactory, listClusters, FACTORY_NAME_RE,
-  type Factory, type Totals, type Day, type ClusterOption,
+  modelsOf, type Factory, type Totals, type Day, type ModelPoint, type ClusterOption,
 } from '../services/token-factory';
 import { BadgeState } from '@components/BadgeState';
 import {
-  fmtInt, fmtMoney, fmtTokens, phaseColor, phaseIcon
+  fmtInt, fmtMoney, fmtTokens, modelColors, phaseColor, phaseIcon
 } from '../utils/format';
+import type { BarSeries } from '../components/StackedBars.vue';
 import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 
 const vm = getCurrentInstance()!.proxy as any;
@@ -82,7 +83,9 @@ const kpis = computed(() => {
 
 // Metering across every factory: per minute over the last hour (live), or per day over 30 days.
 const view = ref<'live' | 'daily'>('live');
-const live = reactive<Record<string, Day[]>>({});
+const live = reactive<Record<string, ModelPoint[]>>({});
+// Live chart: input/output, or stacked by model (semantic-router traffic as its routed models).
+const split = ref<'total' | 'model'>('total');
 // Folded by default; the choice is remembered in this browser. Folded = no per-minute calls.
 const CHART_KEY = 'tf.overview.chartOpen';
 const chartOpen = ref(localStorage.getItem(CHART_KEY) === 'true');
@@ -104,26 +107,45 @@ async function loadLive() {
 
 const minuteLabel = (d: string) => new Date(`${ d }:00Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-const daily = computed<Day[]>(() => {
-  const by = new Map<string, Day>();
+const emptyT = (): Totals => ({
+  promptTokens: 0, completionTokens: 0, totalTokens: 0, requests: 0, failedRequests: 0, spend: 0
+});
+
+function addT(p: Totals, d: Totals) {
+  p.promptTokens += d.promptTokens;
+  p.completionTokens += d.completionTokens;
+  p.totalTokens += d.totalTokens;
+  p.requests += d.requests;
+  p.failedRequests += d.failedRequests;
+  p.spend += d.spend;
+}
+
+const daily = computed<ModelPoint[]>(() => {
+  const by = new Map<string, ModelPoint>();
 
   for (const f of factories.value) {
-    for (const d of (view.value === 'live' ? live[key(f)] : ok(f)?.daily) || []) {
-      const p = by.get(d.date) || {
-        date: d.date, promptTokens: 0, completionTokens: 0, totalTokens: 0, requests: 0, failedRequests: 0, spend: 0
-      };
+    for (const d of ((view.value === 'live' ? live[key(f)] : ok(f)?.daily) || []) as (Day & { byModel?: Record<string, Totals> })[]) {
+      const p = by.get(d.date) || { date: d.date, ...emptyT(), byModel: {} };
 
-      p.promptTokens += d.promptTokens;
-      p.completionTokens += d.completionTokens;
-      p.totalTokens += d.totalTokens;
-      p.requests += d.requests;
-      p.failedRequests += d.failedRequests;
-      p.spend += d.spend;
+      addT(p, d);
+      for (const [m, t] of Object.entries(d.byModel || {})) {
+        if (!p.byModel[m]) p.byModel[m] = emptyT();
+        addT(p.byModel[m], t);
+      }
       by.set(d.date, p);
     }
   }
 
   return [...by.values()].sort((a, b) => a.date.localeCompare(b.date));
+});
+
+const byModel = computed(() => view.value === 'live' && split.value === 'model');
+const modelSeries = computed<BarSeries[] | null>(() => {
+  if (!byModel.value) return null;
+  const models = modelsOf(daily.value);
+  const colors = modelColors(models);
+
+  return models.map(m => ({ key: m, label: m, color: colors[m] }));
 });
 
 // Poll while a factory is deploying, so its status turns Running without a manual refresh.
@@ -308,13 +330,40 @@ onMounted(() => load());
               30 days
             </button>
           </div>
+          <div
+            v-if="chartOpen && view === 'live'"
+            class="seg"
+            role="radiogroup"
+            aria-label="Split"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="split === 'total'"
+              :class="{ on: split === 'total' }"
+              @click="split = 'total'"
+            >
+              Total
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="split === 'model'"
+              :class="{ on: split === 'model' }"
+              title="Stack tokens by model; semantic-router (auto) traffic shows as the model it was routed to"
+              @click="split = 'model'"
+            >
+              By model
+            </button>
+          </div>
         </div>
         <StackedBars
           v-if="chartOpen"
           id="tf-overview-chart"
           :days="daily"
           :label="view === 'live' ? minuteLabel : undefined"
-          :title="view === 'live' ? 'Input and output tokens per minute' : 'Daily input and output tokens'"
+          :series="modelSeries"
+          :title="byModel ? 'Tokens per minute by model' : view === 'live' ? 'Input and output tokens per minute' : 'Daily input and output tokens'"
         />
       </div>
 
@@ -492,7 +541,8 @@ onMounted(() => load());
 .empty { padding: 30px; text-align: center; }
 .actions { display: flex; gap: 10px; }
 .chart { margin-bottom: 20px; }
-.chart-head { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 32px; }
+.chart-head .fold { margin-right: auto; }
 .chart-head + * { margin-top: 8px; }
 .fold { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--body-text); }
 .fold .icon { font-size: 16px; color: var(--muted); }

@@ -1067,43 +1067,266 @@ export async function unregisterCatalogEntry(store: Dispatchable, e: CatalogEntr
 
 // ---------- live metering ----------
 
-/**
- * Tokens per minute over the last `minutes`, from the factory's request log (LiteLLM spend logs,
- * no prompts). Keys of the result are UTC minutes, "YYYY-MM-DDTHH:MM".
- */
-export async function loadLiveMinutes(store: Dispatchable, f: Factory, minutes = 60, now = new Date()): Promise<Day[]> {
-  const fmt = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ');
-  const start = new Date(now.getTime() - minutes * 60000);
-  const out: Day[] = [];
+/** Offering (LiteLLM model group) of the vLLM Semantic Router. Same value as router.ts ROUTER_OFFERING. */
+export const ROUTER_MODEL_GROUP = 'auto';
+/** Effective model of `auto` requests logged before the routing hook (tf-factory < 0.2.0). */
+export const UNRECORDED_ROUTE = 'auto (not recorded)';
 
-  for (let i = minutes - 1; i >= 0; i--) {
-    out.push({ date: new Date(now.getTime() - i * 60000).toISOString().slice(0, 16), ...emptyTotals() });
+const spendFmt = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' ');
+
+function asObject(v: unknown): Record<string, any> | null {
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return null;
+    }
   }
-  const by = new Map(out.map(d => [d.date, d]));
 
-  for (let page = 1; page <= 20; page++) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : null;
+}
+
+/** metadata.spend_logs_metadata of a spend-log row (object or JSON string), or {}. */
+function spendLogsMeta(row: any): Record<string, any> {
+  return asObject(asObject(row?.metadata)?.spend_logs_metadata) || {};
+}
+
+/** The model the semantic router chose for a request (tf-factory >= 0.2.0 hook), or ''. */
+export function routedModelOf(row: any): string {
+  const v = spendLogsMeta(row).tf_routed_model;
+
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+/** The router rule (decision) that picked the model, or ''. */
+export function routedDecisionOf(row: any): string {
+  const v = spendLogsMeta(row).tf_routed_decision;
+
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+/** The model that served a request: the routed model when recorded, else the offering (model group). */
+export function effectiveModelOf(row: any): string {
+  const routed = routedModelOf(row);
+
+  if (routed) return routed;
+  const group = String(row?.model_group || '') || String(row?.model || '').replace(/^openai\//, '');
+
+  if (group === ROUTER_MODEL_GROUP) return UNRECORDED_ROUTE;
+
+  return group || 'unknown';
+}
+
+function addRow(t: Totals, r: any): void {
+  t.promptTokens += Number(r?.prompt_tokens) || 0;
+  t.completionTokens += Number(r?.completion_tokens) || 0;
+  t.totalTokens += Number(r?.total_tokens) || 0;
+  t.requests += 1;
+  if (r?.status && r.status !== 'success') t.failedRequests += 1;
+  t.spend += Number(r?.spend) || 0;
+}
+
+function addTo(m: Record<string, Totals>, k: string, r: any): void {
+  if (!m[k]) m[k] = emptyTotals();
+  addRow(m[k], r);
+}
+
+/** Pages through LiteLLM's request log (/spend/logs/ui, UTC dates). `truncated` when more than `maxPages`. */
+async function spendLogRows(
+  store: Dispatchable, f: Factory, start: Date, end: Date, extra: Record<string, string> = {}, maxPages = 20,
+): Promise<{ rows: any[]; truncated: boolean }> {
+  const rows: any[] = [];
+
+  for (let page = 1; page <= maxPages; page++) {
     const res = await litellm(store, f, '/spend/logs/ui', {
       query: {
-        start_date: fmt(start), end_date: fmt(new Date(now.getTime() + 60000)), page: String(page), page_size: '100'
+        start_date: spendFmt(start), end_date: spendFmt(end), page: String(page), page_size: '100', ...extra,
       }
     });
-    const rows: any[] = Array.isArray(res?.data) ? res.data : [];
+    const data: any[] = Array.isArray(res?.data) ? res.data : [];
 
-    for (const r of rows) {
-      const m = by.get(new Date(r.startTime).toISOString().slice(0, 16));
+    rows.push(...data);
+    const pages = Number(res?.total_pages) || 1;
 
-      if (!m) continue;
-      m.promptTokens += Number(r.prompt_tokens) || 0;
-      m.completionTokens += Number(r.completion_tokens) || 0;
-      m.totalTokens += Number(r.total_tokens) || 0;
-      m.requests += 1;
-      if (r.status && r.status !== 'success') m.failedRequests += 1;
-      m.spend += Number(r.spend) || 0;
-    }
-    if (page >= (Number(res?.total_pages) || 1)) break;
+    if (page >= pages || !data.length) return { rows, truncated: false };
+    if (page === maxPages) return { rows, truncated: true };
+  }
+
+  return { rows, truncated: false };
+}
+
+/** A metering point with its split by effective model (routed model for `auto` traffic). */
+export interface ModelPoint extends Day { byModel: Record<string, Totals> }
+
+/** Models of a series of points, the busiest first (by total tokens). */
+export function modelsOf(points: { byModel?: Record<string, Totals> }[]): string[] {
+  const sum = new Map<string, number>();
+
+  for (const p of points) {
+    for (const [m, t] of Object.entries(p.byModel || {})) sum.set(m, (sum.get(m) || 0) + t.totalTokens + t.requests * 1e-9);
+  }
+
+  return [...sum.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([m]) => m);
+}
+
+/**
+ * Tokens per minute over the last `minutes`, from the factory's request log (LiteLLM spend logs,
+ * no prompts). `date` of each point is a UTC minute, "YYYY-MM-DDTHH:MM"; `byModel` splits it by
+ * effective model, so semantic-router traffic shows as the models it was routed to.
+ */
+export async function loadLiveMinutes(store: Dispatchable, f: Factory, minutes = 60, now = new Date()): Promise<ModelPoint[]> {
+  const start = new Date(now.getTime() - minutes * 60000);
+  const out: ModelPoint[] = [];
+
+  for (let i = minutes - 1; i >= 0; i--) {
+    out.push({ date: new Date(now.getTime() - i * 60000).toISOString().slice(0, 16), ...emptyTotals(), byModel: {} });
+  }
+  const by = new Map(out.map(d => [d.date, d]));
+  const { rows } = await spendLogRows(store, f, start, new Date(now.getTime() + 60000));
+
+  for (const r of rows) {
+    const t = new Date(r.startTime);
+    const m = isNaN(+t) ? undefined : by.get(t.toISOString().slice(0, 16));
+
+    if (!m) continue;
+    addRow(m, r);
+    addTo(m.byModel, effectiveModelOf(r), r);
   }
 
   return out;
+}
+
+// ---------- semantic router usage ----------
+
+export interface RoutedModelUsage extends Totals {
+  model:        string;
+  /** False for the "auto (not recorded)" bucket. */
+  recorded:     boolean;
+  /** Share of the router's requests / tokens, 0..1. */
+  requestShare: number;
+  tokenShare:   number;
+}
+
+export interface RouteDecisionUsage {
+  decision:    string;
+  model:       string;
+  requests:    number;
+  totalTokens: number;
+}
+
+export interface RouterTenantUsage {
+  id:      string;
+  label:   string;
+  totals:  Totals;
+  byModel: Record<string, Totals>;
+}
+
+export interface RouterUsage {
+  from:       string;
+  to:         string;
+  totals:     Totals;
+  byModel:    RoutedModelUsage[];
+  byDecision: RouteDecisionUsage[];
+  byTenant:   RouterTenantUsage[];
+  daily:      ModelPoint[];
+  /** Models in byModel order (busiest first), for legends and colours. */
+  models:     string[];
+  /** `auto` requests without a recorded route (before tf-factory 0.2.0). */
+  unrecorded: number;
+  /** More rows than the page cap (ROUTER_MAX_PAGES x 100): the figures cover only the rows read. */
+  truncated:  boolean;
+}
+
+export const ROUTER_MAX_PAGES = 50;
+/** Decision label of routed requests whose rule is not recorded (router default model). */
+export const DEFAULT_DECISION = '(default)';
+
+/**
+ * How the semantic router (offering `auto`) spread the factory's traffic over the window: by routed
+ * model, by rule, by tenant and per day. Reads the request log (spend logs, model_group=auto); the
+ * daily activity API only knows "auto". `teams` gives tenant names (else read from /team/list).
+ */
+export async function loadRouterUsage(
+  store: Dispatchable, f: Factory, days = 30, now = new Date(), teams?: { id: string; displayName: string }[],
+): Promise<RouterUsage> {
+  const to = utcToday(now);
+  const from = addDays(to, -(days - 1));
+  const [{ rows, truncated }, teamList] = await Promise.all([
+    spendLogRows(store, f, from, new Date(now.getTime() + 60000), { model_group: ROUTER_MODEL_GROUP }, ROUTER_MAX_PAGES),
+    teams ? Promise.resolve(null) : litellm(store, f, '/team/list').catch(() => []),
+  ]);
+  const tenants = teams || (Array.isArray(teamList) ? teamList : []).filter(tfMeta).map(toTenant);
+  const label = new Map(tenants.map(t => [t.id, t.displayName]));
+
+  const daily: ModelPoint[] = [];
+
+  for (let d = from; d <= to; d = addDays(d, 1)) daily.push({ date: isoDay(d), ...emptyTotals(), byModel: {} });
+  const byDate = new Map(daily.map(d => [d.date, d]));
+  const totals = emptyTotals();
+  const models: Record<string, Totals> = {};
+  const decisions = new Map<string, RouteDecisionUsage>();
+  const tenantsUsage = new Map<string, RouterTenantUsage>();
+  let unrecorded = 0;
+
+  for (const r of rows) {
+    if (r?.model_group && r.model_group !== ROUTER_MODEL_GROUP) continue;
+    const t = new Date(r.startTime);
+
+    if (isNaN(+t) || t < from) continue;
+    const model = effectiveModelOf(r);
+    const routed = model !== UNRECORDED_ROUTE;
+
+    addRow(totals, r);
+    addTo(models, model, r);
+    const point = byDate.get(isoDay(t));
+
+    if (point) {
+      addRow(point, r);
+      addTo(point.byModel, model, r);
+    }
+    if (!routed) unrecorded++;
+    else {
+      const decision = routedDecisionOf(r) || DEFAULT_DECISION;
+      const k = `${ decision }\u0000${ model }`;
+      const d = decisions.get(k) || { decision, model, requests: 0, totalTokens: 0 };
+
+      d.requests += 1;
+      d.totalTokens += Number(r.total_tokens) || 0;
+      decisions.set(k, d);
+    }
+    const teamId = String(r.team_id || asObject(r.metadata)?.user_api_key_team_id || '');
+    const tenant = label.has(teamId);
+    const id = tenant ? teamId : 'other';
+    let tu = tenantsUsage.get(id);
+
+    if (!tu) {
+      tu = { id, label: tenant ? label.get(teamId) || teamId : 'Not a tenant', totals: emptyTotals(), byModel: {} };
+      tenantsUsage.set(id, tu);
+    }
+    addRow(tu.totals, r);
+    addTo(tu.byModel, model, r);
+  }
+
+  const byModel: RoutedModelUsage[] = Object.entries(models).map(([model, t]) => ({
+    ...t,
+    model,
+    recorded:     model !== UNRECORDED_ROUTE,
+    requestShare: totals.requests ? t.requests / totals.requests : 0,
+    tokenShare:   totals.totalTokens ? t.totalTokens / totals.totalTokens : 0,
+  })).sort((a, b) => Number(b.recorded) - Number(a.recorded) || b.requests - a.requests || b.totalTokens - a.totalTokens || a.model.localeCompare(b.model));
+
+  return {
+    from:       isoDay(from),
+    to:         isoDay(to),
+    totals,
+    byModel,
+    byDecision: [...decisions.values()].sort((a, b) => b.requests - a.requests || a.decision.localeCompare(b.decision)),
+    byTenant:   [...tenantsUsage.values()].sort((a, b) => b.totals.requests - a.totals.requests || a.label.localeCompare(b.label)),
+    daily,
+    models:     byModel.map(m => m.model),
+    unrecorded,
+    truncated,
+  };
 }
 
 // ---------- create factory ----------

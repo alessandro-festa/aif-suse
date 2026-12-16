@@ -1,16 +1,34 @@
 <script setup lang="ts">
-// Daily tokens as stacked bars (input below, output above): thin bars, 4px rounded data
-// end, 2px surface gap between segments, recessive grid, legend for the two series,
-// per-bar hover tooltip and a table view. Colours come from --tf-input / --tf-output,
-// chosen per theme in style/tf.css.
+// Tokens per day (or minute) as stacked bars: thin bars, 4px rounded data end, 2px surface gap
+// between segments, recessive grid, legend, per-bar hover tooltip and a table view.
+// Default series: input below, output above (--tf-input / --tf-output, style/tf.css). With
+// `series`, each bar stacks the total tokens of each series from `byModel` of the point
+// (e.g. per model, colours from modelColors); the first series sits at the bottom.
 import { computed, ref } from 'vue';
-import type { Day } from '../services/token-factory';
+import type { Day, Totals } from '../services/token-factory';
 import { fmtInt, fmtMoney, fmtTokens, shortDay } from '../utils/format';
 
-const props = withDefaults(defineProps<{ days: Day[]; label?:(d: string) => string; title?: string }>(), { label: undefined, title: 'Daily input and output tokens' });
+export interface BarSeries { key: string; label: string; color: string }
+type Point = Day & { byModel?: Record<string, Totals> };
+
+const props = withDefaults(defineProps<{ days: Point[]; label?:(d: string) => string; title?: string; series?: BarSeries[] | null }>(), {
+  label: undefined, title: 'Daily input and output tokens', series: null
+});
 const fmtLabel = (d: string) => (props.label ? props.label(d) : shortDay(d));
 const showTable = ref(false);
 const hover = ref<number | null>(null);
+
+const IO: BarSeries[] = [
+  { key: 'in', label: 'Input tokens', color: 'var(--tf-input)' },
+  { key: 'out', label: 'Output tokens', color: 'var(--tf-output)' },
+];
+const legend = computed<BarSeries[]>(() => (props.series ? props.series : IO));
+
+function values(d: Point): number[] {
+  if (!props.series) return [d.promptTokens, d.completionTokens];
+
+  return props.series.map(s => d.byModel?.[s.key]?.totalTokens || 0);
+}
 
 const W = 1000, H = 260, PAD_L = 48, PAD_B = 26, PAD_T = 10;
 const plotW = W - PAD_L - 8;
@@ -24,7 +42,7 @@ function niceMax(v: number): number {
 
   return 10 * p;
 }
-const max = computed(() => niceMax(Math.max(...props.days.map(d => d.totalTokens), 0)));
+const max = computed(() => niceMax(Math.max(...props.days.map(d => values(d).reduce((a, b) => a + b, 0)), 0)));
 const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(f => f * max.value));
 const slot = computed(() => plotW / Math.max(props.days.length, 1));
 const barW = computed(() => Math.max(3, Math.min(22, slot.value * 0.62)));
@@ -39,28 +57,48 @@ function topRounded(x: number, y0: number, w: number, h: number, r = 4): string 
 
 const bars = computed(() => props.days.map((d, i) => {
   const x = PAD_L + i * slot.value + (slot.value - barW.value) / 2;
-  const inH = (d.promptTokens / max.value) * plotH;
-  const outH = (d.completionTokens / max.value) * plotH;
-  const gap = inH > 0 && outH > 0 ? 2 : 0;
-  const base = PAD_T + plotH;
+  const hs = values(d).map(v => (v / max.value) * plotH);
+  const last = hs.reduce((acc, h, j) => (h > 0 ? j : acc), -1);
+  let top = PAD_T + plotH;
+  const segs: { d: string; color: string; key: string }[] = [];
+
+  hs.forEach((h, j) => {
+    if (h <= 0) return;
+    if (segs.length) top -= 2; // surface gap between segments
+    const y0 = top - h;
+
+    segs.push({
+      key:   legend.value[j].key,
+      color: legend.value[j].color,
+      d:     j === last ? topRounded(x, y0, barW.value, h) : `M${ x },${ top }V${ y0 }H${ x + barW.value }V${ top }Z`,
+    });
+    top = y0;
+  });
 
   return {
-    d,
-    x,
-    input:  inH > 0 ? (outH > 0 ? `M${ x },${ base }V${ base - inH }H${ x + barW.value }V${ base }Z` : topRounded(x, base - inH, barW.value, inH)) : '',
-    output: topRounded(x, base - inH - gap - outH, barW.value, outH),
-    top:    base - inH - gap - outH,
+    d, x, segs, top
   };
 }));
 const labelEvery = computed(() => Math.ceil(props.days.length / 8));
 const tip = computed(() => (hover.value === null ? null : bars.value[hover.value]));
+const tipRows = computed(() => {
+  if (!tip.value) return [];
+  const v = values(tip.value.d);
+
+  return legend.value.map((s, j) => ({ ...s, value: v[j] })).filter(r => !props.series || r.value > 0 || (tip.value?.d.byModel?.[r.key]?.requests || 0) > 0);
+});
 </script>
 
 <template>
   <div class="tf-chart">
     <div class="legend">
-      <span><i class="swatch in" /> Input tokens</span>
-      <span><i class="swatch out" /> Output tokens</span>
+      <span
+        v-for="s in legend"
+        :key="s.key"
+      ><i
+        class="swatch"
+        :style="{ background: s.color }"
+      /> {{ s.label }}</span>
       <span class="spacer" />
       <button
         class="btn btn-sm role-link"
@@ -104,13 +142,10 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
           :key="b.d.date"
         >
           <path
-            :d="b.input"
-            class="in"
-            :opacity="hover === null || hover === i ? 1 : 0.45"
-          />
-          <path
-            :d="b.output"
-            class="out"
+            v-for="sg in b.segs"
+            :key="sg.key"
+            :d="sg.d"
+            :style="{ fill: sg.color }"
             :opacity="hover === null || hover === i ? 1 : 0.45"
           />
           <text
@@ -138,8 +173,18 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
         <div class="tt-date">
           {{ fmtLabel(tip.d.date) }}
         </div>
-        <div><i class="swatch in" /> Input <b>{{ fmtInt(tip.d.promptTokens) }}</b></div>
-        <div><i class="swatch out" /> Output <b>{{ fmtInt(tip.d.completionTokens) }}</b></div>
+        <div
+          v-for="r in tipRows"
+          :key="r.key"
+        >
+          <i
+            class="swatch"
+            :style="{ background: r.color }"
+          /> {{ series ? r.label : r.key === 'in' ? 'Input' : 'Output' }} <b>{{ fmtInt(r.value) }}</b>
+          <template v-if="series && tip.d.byModel?.[r.key]">
+            <span class="tt-sub">· {{ fmtInt(tip.d.byModel[r.key].requests) }} req</span>
+          </template>
+        </div>
         <div class="tt-foot">
           {{ fmtInt(tip.d.requests) }} requests · {{ fmtMoney(tip.d.spend) }}
         </div>
@@ -152,11 +197,24 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
     >
       <thead>
         <tr>
-          <th>Date</th><th class="num">
-            Input
-          </th><th class="num">
-            Output
-          </th><th class="num">
+          <th>Date</th>
+          <template v-if="series">
+            <th
+              v-for="s in series"
+              :key="s.key"
+              class="num"
+            >
+              {{ s.label }}
+            </th>
+          </template>
+          <template v-else>
+            <th class="num">
+              Input
+            </th><th class="num">
+              Output
+            </th>
+          </template>
+          <th class="num">
             Requests
           </th><th class="num">
             Spend
@@ -168,11 +226,23 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
           v-for="d in [...days].reverse()"
           :key="d.date"
         >
-          <td>{{ fmtLabel(d.date) }}</td><td class="num">
-            {{ fmtInt(d.promptTokens) }}
-          </td><td class="num">
-            {{ fmtInt(d.completionTokens) }}
-          </td>
+          <td>{{ fmtLabel(d.date) }}</td>
+          <template v-if="series">
+            <td
+              v-for="s in series"
+              :key="s.key"
+              class="num"
+            >
+              {{ fmtInt(d.byModel?.[s.key]?.totalTokens || 0) }}
+            </td>
+          </template>
+          <template v-else>
+            <td class="num">
+              {{ fmtInt(d.promptTokens) }}
+            </td><td class="num">
+              {{ fmtInt(d.completionTokens) }}
+            </td>
+          </template>
           <td class="num">
             {{ fmtInt(d.requests) }}
           </td><td class="num">
@@ -185,12 +255,11 @@ const tip = computed(() => (hover.value === null ? null : bars.value[hover.value
 </template>
 
 <style scoped>
-.legend { display: flex; gap: 16px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .spacer { flex: 1; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
-.swatch.in, path.in { background: var(--tf-input); fill: var(--tf-input); }
-.swatch.out, path.out { background: var(--tf-output); fill: var(--tf-output); }
+.tt-sub { color: var(--muted); }
 .plot { position: relative; }
 svg { width: 100%; height: auto; display: block; }
 .grid { stroke: var(--border); stroke-width: 1; }

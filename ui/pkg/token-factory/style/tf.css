@@ -3,11 +3,18 @@
   --tf-input: #1c8a5a;
   --tf-output: #2453ff;
   --tf-magnitude: #1c8a5a;
+  /* Categorical model slots (validated adjacent-pair order), light. */
+  --tf-s1: #257de0; --tf-s2: #f47230; --tf-s3: #00b894; --tf-s4: #f2a600;
+  --tf-s5: #ee7fac; --tf-s6: #008a17; --tf-s7: #6a4ce2; --tf-s8: #ec4647;
+  --tf-unrecorded: #a3a3a3; --tf-other: #6f6f6f;
 }
 body.theme-dark .tf-page {
   --tf-input: #26a065;
   --tf-output: #5b7cff;
   --tf-magnitude: #26a065;
+  --tf-s1: #338ced; --tf-s2: #e76624; --tf-s3: #00a888; --tf-s4: #d28e05;
+  --tf-s5: #e24d8b; --tf-s6: #0aac23; --tf-s7: #9887ef; --tf-s8: #eb6263;
+  --tf-unrecorded: #6b6b6b; --tf-other: #9c9c9c;
 }
 
 /* Plain tables and panels inside Token Factory pages, in Rancher's theme variables. */

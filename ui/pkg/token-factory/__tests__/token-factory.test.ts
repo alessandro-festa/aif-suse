@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   hashAccessCode, newAccessCode, loadFactoryData, createTenant, ratedCost, setTenantOfferings, publishOffering, unpublishOffering,
   registerCatalogEntry, unregisterCatalogEntry, parseTiers, sortTiers, changeTenantTier, TIERS, type Factory, type Offering, type CatalogEntry,
+  routedModelOf, routedDecisionOf, effectiveModelOf, loadLiveMinutes, loadRouterUsage, modelsOf, UNRECORDED_ROUTE, ROUTER_MAX_PAGES,
 } from '../services/token-factory';
+import { modelColors } from '../utils/format';
 import { matchNgc, type NgcModel } from '../services/ngc';
 
 const factory = { name: 'factory-a', namespace: 'tf-factory-a', cluster: 'c-1' } as Factory;
@@ -280,5 +282,126 @@ describe('tiers', () => {
     expect(updates[0]).toMatchObject({ team_id: 't1', max_budget: 500, budget_duration: '1mo' });
     expect(updates[0].metadata.tf).toMatchObject({ defaultTier: 'enterprise', monthlyTokenCap: 1e9, rates: { m: { inputPerM: 1, outputPerM: 2 } } });
     expect(updates[1]).toEqual({ key: 'h1', rpm_limit: 240, tpm_limit: 400000, metadata: { tf_tier: 'enterprise', tf_created_by: 'portal' } });
+  });
+});
+
+describe('semantic router usage', () => {
+  const row = (o: Record<string, any>) => ({
+    model_group: 'auto', team_id: 'a', prompt_tokens: 10, completion_tokens: 90, total_tokens: 100, spend: 0.001, status: 'success', startTime: '2026-12-16T10:05:12.000+00:00', ...o,
+  });
+  const routed = (model: string, decision: string, o: Record<string, any> = {}) => row({ metadata: { spend_logs_metadata: { tf_routed_model: model, tf_routed_decision: decision } }, ...o });
+
+  it('reads the routed model and decision, and the effective model of a row', () => {
+    const r = routed('qwen3-4b', 'general-chat');
+
+    expect(routedModelOf(r)).toBe('qwen3-4b');
+    expect(routedDecisionOf(r)).toBe('general-chat');
+    expect(effectiveModelOf(r)).toBe('qwen3-4b');
+    // metadata stored as a JSON string
+    expect(routedModelOf({ metadata: JSON.stringify({ spend_logs_metadata: { tf_routed_model: 'nemo' } }) })).toBe('nemo');
+    expect(effectiveModelOf(row({ metadata: { spend_logs_metadata: null } }))).toBe(UNRECORDED_ROUTE);
+    expect(effectiveModelOf(row({ model_group: 'nemotron-nano' }))).toBe('nemotron-nano');
+    expect(routedModelOf({})).toBe('');
+  });
+
+  it('splits live minutes by effective model', async () => {
+    const store = fakeStore({
+      '/spend/logs/ui': () => ({
+        data: [
+          routed('qwen3-4b', 'general-chat'), routed('nemotron-3.5-lightning', 'stem-reasoning', { total_tokens: 300 }),
+          row({}), row({ model_group: 'nemo', status: 'failure', startTime: '2026-12-16T10:06:00.000+00:00' }),
+        ],
+        total_pages: 1,
+      }),
+    });
+    const pts = await loadLiveMinutes(store, factory, 5, new Date('2026-12-16T10:07:30Z'));
+    const p = pts.find(x => x.date === '2026-12-16T10:05')!;
+
+    expect(pts).toHaveLength(5);
+    expect(p.totalTokens).toBe(500);
+    expect(p.requests).toBe(3);
+    expect(Object.keys(p.byModel).sort()).toEqual([UNRECORDED_ROUTE, 'nemotron-3.5-lightning', 'qwen3-4b'].sort());
+    expect(p.byModel['nemotron-3.5-lightning'].totalTokens).toBe(300);
+    expect(pts.find(x => x.date === '2026-12-16T10:06')!.byModel.nemo.failedRequests).toBe(1);
+    // busiest first, ties by name
+    expect(modelsOf(pts)).toEqual(['nemotron-3.5-lightning', UNRECORDED_ROUTE, 'nemo', 'qwen3-4b']);
+  });
+
+  it('aggregates routed models, rules, tenants and days from model_group=auto rows', async () => {
+    const queries: any[] = [];
+    const store = fakeStore({
+      '/spend/logs/ui': (req) => {
+        queries.push(new URLSearchParams(req.url.split('?')[1]));
+
+        return {
+          data: [
+            routed('qwen3-4b', 'general-chat'),
+            routed('qwen3-4b', 'general-chat', { team_id: 'z', startTime: '2026-12-15T09:00:00Z' }),
+            routed('nemotron-3.5-lightning', 'stem-reasoning', { total_tokens: 600 }),
+            routed('qwen3-4b', '', { team_id: 'a' }),
+            row({ startTime: '2026-12-14T08:00:00Z' }),
+            row({ startTime: '2026-11-01T08:00:00Z' }), // before the window
+          ],
+          total_pages: 1,
+        };
+      },
+    });
+    const u = await loadRouterUsage(store, factory, 3, new Date('2026-12-16T12:00:00Z'), [{ id: 'a', displayName: 'Alpha' }]);
+
+    expect(queries[0].get('model_group')).toBe('auto');
+    expect(queries[0].get('start_date')).toBe('2026-12-14 00:00:00');
+    expect(u.totals.requests).toBe(5);
+    expect(u.unrecorded).toBe(1);
+    expect(u.truncated).toBe(false);
+    expect(u.models).toEqual(['qwen3-4b', 'nemotron-3.5-lightning', UNRECORDED_ROUTE]);
+    expect(u.byModel[0]).toMatchObject({ model: 'qwen3-4b', requests: 3, totalTokens: 300, recorded: true });
+    expect(u.byModel[0].requestShare).toBeCloseTo(0.6);
+    expect(u.byModel[1].tokenShare).toBeCloseTo(600 / 1000);
+    expect(u.byDecision).toEqual([
+      { decision: 'general-chat', model: 'qwen3-4b', requests: 2, totalTokens: 200 },
+      { decision: '(default)', model: 'qwen3-4b', requests: 1, totalTokens: 100 },
+      { decision: 'stem-reasoning', model: 'nemotron-3.5-lightning', requests: 1, totalTokens: 600 },
+    ]);
+    expect(u.byTenant.map(t => [t.label, t.totals.requests])).toEqual([['Alpha', 4], ['Not a tenant', 1]]);
+    expect(u.byTenant[0].byModel['qwen3-4b'].requests).toBe(2);
+    expect(u.daily.map(d => d.date)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16']);
+    expect(u.daily[0].byModel[UNRECORDED_ROUTE].requests).toBe(1);
+    expect(u.daily[2].byModel['nemotron-3.5-lightning'].totalTokens).toBe(600);
+  });
+
+  it('caps the pages and reports truncation; reads tenant names from /team/list', async () => {
+    let calls = 0;
+    const store = fakeStore({
+      '/spend/logs/ui': () => {
+        calls++;
+
+        return { data: [routed('qwen3-4b', 'general-chat', { startTime: '2026-12-16T10:00:00Z' })], total_pages: 999 };
+      },
+      '/team/list': () => [{ team_id: 'a', team_alias: 'alpha', metadata: { tf: { tenant: true, displayName: 'Alpha' } } }],
+    });
+    const u = await loadRouterUsage(store, factory, 1, new Date('2026-12-16T12:00:00Z'));
+
+    expect(calls).toBe(ROUTER_MAX_PAGES);
+    expect(u.truncated).toBe(true);
+    expect(u.byTenant[0].label).toBe('Alpha');
+  });
+
+  it('works for a factory without router traffic', async () => {
+    const store = fakeStore({ '/spend/logs/ui': () => ({ data: [], total_pages: 0 }) });
+    const u = await loadRouterUsage(store, factory, 7, new Date('2026-12-16T12:00:00Z'), []);
+
+    expect(u.totals.requests).toBe(0);
+    expect(u.byModel).toEqual([]);
+    expect(u.daily).toHaveLength(7);
+  });
+
+  it('gives each model a stable colour by name, grey for unrecorded', () => {
+    const a = modelColors(['qwen3-4b', 'nemotron-3.5-lightning', UNRECORDED_ROUTE]);
+    const b = modelColors([UNRECORDED_ROUTE, 'nemotron-3.5-lightning', 'qwen3-4b']);
+
+    expect(a).toEqual(b);
+    expect(a['nemotron-3.5-lightning']).toBe('var(--tf-s1)');
+    expect(a['qwen3-4b']).toBe('var(--tf-s2)');
+    expect(a[UNRECORDED_ROUTE]).toBe('var(--tf-unrecorded)');
   });
 });

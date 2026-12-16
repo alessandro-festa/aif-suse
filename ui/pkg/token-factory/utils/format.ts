@@ -38,3 +38,20 @@ export const shortDay = (date: string): string => new Date(`${ date }T00:00:00Z`
 // AIWorkload phase → Rancher BadgeState colour and icon (same mapping as aif-ui).
 export const phaseColor = (p: string): string => (p === 'Running' ? 'bg-success' : p === 'Failed' ? 'bg-error' : p === 'Degraded' ? 'bg-warning' : 'bg-info');
 export const phaseIcon = (p: string): string => (p === 'Running' ? 'icon-checkmark' : p === 'Failed' ? 'icon-x' : p === 'Degraded' ? 'icon-warning' : p === 'Deploying' ? 'icon-spinner icon-spin' : 'icon-info');
+
+// Model colours: categorical slots --tf-s1..--tf-s8 (style/tf.css, selected per theme). A model keeps
+// its colour across every chart of a page: slots go to the models in name order, never by rank, and
+// "auto (not recorded)" is neutral grey. Past eight models the rest share --tf-other.
+export const MODEL_SLOTS = 8;
+export const UNRECORDED_MODEL = 'auto (not recorded)';
+
+export function modelColors(models: Iterable<string>): Record<string, string> {
+  const named = [...new Set(models)].filter(m => m !== UNRECORDED_MODEL).sort((a, b) => a.localeCompare(b));
+  const out: Record<string, string> = { [UNRECORDED_MODEL]: 'var(--tf-unrecorded)' };
+
+  named.forEach((m, i) => {
+    out[m] = i < MODEL_SLOTS ? `var(--tf-s${ i + 1 })` : 'var(--tf-other)';
+  });
+
+  return out;
+}
