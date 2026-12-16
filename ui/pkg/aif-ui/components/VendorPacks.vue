@@ -353,8 +353,9 @@ export default {
                       @update:value="toggleComponent(pack, comp, $event)"
                     />
                     <BadgeState
-                      :color="statusColor(comp)"
-                      :label="t(`suseai.pages.settings.sections.vendorPacks.status.${ comp.status }`)"
+                      :color="comp.status === 'preview' ? hwClass(pack) : statusColor(comp)"
+                      :label="comp.status === 'preview' ? hwLabel(pack) : t(`suseai.pages.settings.sections.vendorPacks.status.${ comp.status }`)"
+                      :data-testid="`vendor-pack-status-${ pack.vendor }-${ comp.id }`"
                     />
                     <BadgeState
                       v-if="comp.shared"

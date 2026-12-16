@@ -317,13 +317,13 @@ suseai:
           catalog: Catalog
           catalogOnlyNote: Catalog only shows the model catalog. No Blueprints are registered; the other components stay selected for when the pack is Enabled.
           hardware:
-            detected: '{vendor} hardware detected'
+            detected: '{vendor} hardware detected on {cluster}'
             notDetected: '{vendor} hardware not detected on {cluster}'
             checking: 'Checking {vendor} hardware on {cluster}…'
-            unknown: '{vendor} hardware status unknown'
+            unknown: '{vendor} hardware not checked'
           status:
             available: Available
-            preview: Preview — not tested on hardware
+            preview: Preview
             planned: Planned
           shared: Shared
           requiresHardware: 'Requires {vendor} hardware, which was not detected on the target cluster. Engines are not deployed automatically without it.'
