@@ -404,7 +404,7 @@ const confirmText = computed(() => {
   case 'delete': return { title: 'Delete tenant', body: `Deletes ${ t } and all of its API keys. Applications using them get 401 at once. Spend logs are kept for chargeback.`, button: 'Delete tenant', danger: true };
   case 'deleteTier': return { title: 'Delete tier', body: `Removes tier “${ a.tier?.name }”. No tenant uses it; keys created with it keep their limits.`, button: 'Delete tier', danger: true };
   case 'unpublish': return { title: 'Unpublish offering', body: `Removes “${ a.offering?.id }” from this factory now. Tenants calling it get an error; their keys keep working for other offerings. The catalog entry is kept.`, button: 'Unpublish', danger: true };
-  case 'removeBlueprint': return { title: 'Remove offering from factory', body: `“${ a.offering?.id }” comes from the factory Blueprint values, so it is removed by overriding the factory's model list. The gateway restarts (about 30 s) and tenants calling it get an error; their keys keep working for other offerings. The engine keeps running. To offer it again, publish it from the catalog.`, button: 'Remove', danger: true };
+  case 'removeBlueprint': return { title: 'Unpublish offering', body: `Removes “${ a.offering?.id }” from this factory's gateway only. The model keeps running and its Blueprint stays installed. The semantic router (auto) calls engines directly, so it keeps routing to this model. “${ a.offering?.id }” comes from the factory Blueprint values, so this overrides the factory's model list and the gateway restarts (about 30 s). To offer it again, publish it from the catalog.`, button: 'Unpublish', danger: true };
   case 'revoke': return { title: 'Revoke API key', body: `Revokes “${ a.key?.alias || a.key?.keyName }” of ${ tenantById.value.get(a.key?.teamId || '')?.displayName || 'this tenant' }. Requests with it fail within the gateway cache TTL (30 s).`, button: 'Revoke key', danger: true };
   }
 
@@ -1459,10 +1459,10 @@ function back() {
                     v-else
                     class="btn btn-sm role-link danger"
                     type="button"
-                    title="Defined in the factory Blueprint values: removing it overrides the factory's model list"
+                    title="Unpublish from this factory. The model keeps running; the semantic router is not affected."
                     @click="ask({ kind: 'removeBlueprint', offering: o })"
                   >
-                    Remove
+                    Unpublish
                   </button>
                 </td>
               </tr>
