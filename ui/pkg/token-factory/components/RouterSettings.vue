@@ -10,6 +10,7 @@ import { Banner } from '@components/Banner';
 import { LabeledInput } from '@components/Form/LabeledInput';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
+import { clusterName as displayClusterName, loadClusterNames } from '../services/clusters';
 import type { CatalogEntry, Factory, Offering } from '../services/token-factory';
 import { vendorBadge, type PackState } from '../services/packs';
 import type { NgcModel } from '../services/ngc';
@@ -137,40 +138,72 @@ async function openPicker() {
   }
 }
 
-const PER_GROUP = 25;
+const PAGE = 40;
 
-const pickGroups = computed(() => {
+type PickSection = { key: string; label: string; items: PickItem[] };
+type PickGroup = { vendor: string; label: string; color: string; count: number; sections: PickSection[] };
+
+/** Folded state per vendor group and per section; searching opens what has hits. */
+const folds = reactive<{ open: Record<string, boolean>; shown: Record<string, number> }>({ open: {}, shown: {} });
+
+function isOpen(key: string, defaultOpen: boolean): boolean {
+  if (picker.search.trim()) return true;
+
+  return folds.open[key] ?? defaultOpen;
+}
+function toggle(key: string, defaultOpen: boolean) {
+  folds.open[key] = !isOpen(key, defaultOpen);
+}
+function shown(key: string): number {
+  return folds.shown[key] || PAGE;
+}
+
+const AIM_FAMILY: Record<string, string> = {
+  instinct: 'AMD Instinct', radeon: 'AMD Radeon', epyc: 'AMD EPYC (CPU)', science: 'Science models',
+};
+
+const pickGroups = computed<PickGroup[]>(() => {
   const q = picker.search.trim().toLowerCase();
   const hit = (...s: string[]) => !q || s.some(x => (x || '').toLowerCase().includes(q));
   const vendors = pickerVendors.value;
-  const groups: { vendor: string; label: string; color: string; items: PickItem[]; more: number }[] = [];
+  const groups: PickGroup[] = [];
   const registered = props.entries.filter(e => e.data.engine !== 'vllm-sr' && e.data.apiBase && e.data.servedModel);
 
   for (const v of [...vendors, 'neutral']) {
-    const items: PickItem[] = [];
+    const sections: PickSection[] = [];
+    const deployed: PickItem[] = [];
 
     for (const e of registered.filter(x => (x.vendor || 'neutral') === v)) {
       if (hit(e.data.displayName, e.data.name, e.data.servedModel)) {
-        items.push({
+        deployed.push({
           key: `r:${ e.cluster }/${ e.namespace }/${ e.name }`, vendor: v, title: e.data.displayName || e.data.name || e.name, sub: `${ e.data.servedModel } · Platform Catalog${ e.data.accelerator ? ` · ${ e.data.accelerator }` : '' }`, deployed: true, make: () => modelFromEntry(e),
         });
       }
     }
+    if (deployed.length) sections.push({ key: `${ v }:deployed`, label: 'Deployed (Platform Catalog)', items: deployed });
     if (v === 'nvidia') {
-      for (const m of ngcCards.value) {
-        if (hit(m.displayName, m.name, m.publisherTeam)) items.push({ key: `n:${ m.id }`, vendor: v, title: m.displayName || m.name, sub: `${ m.publisherTeam }/${ m.name } · NGC catalog`, deployed: false, make: () => modelFromNgc(m) });
-      }
+      const items = ngcCards.value.filter(m => hit(m.displayName, m.name, m.publisherTeam))
+        .map(m => ({ key: `n:${ m.id }`, vendor: v, title: m.displayName || m.name, sub: `${ m.publisherTeam }/${ m.name } · NGC catalog`, deployed: false, make: () => modelFromNgc(m) }));
+
+      if (items.length) sections.push({ key: 'nvidia:ngc', label: 'NVIDIA NGC catalog (NIM)', items });
     }
     if (v === 'amd') {
-      for (const m of aimCards.value) {
-        if (hit(m.displayName, m.model, m.publisher)) items.push({ key: `a:${ m.id }`, vendor: v, title: m.displayName || m.name, sub: `${ m.model } · AIM catalog · ${ (m.gpus || []).slice(0, 3).join(', ') }`, deployed: false, make: () => modelFromAim(m) });
+      const byFamily: Record<string, PickItem[]> = {};
+
+      for (const m of aimCards.value.filter(x => hit(x.displayName, x.model, x.publisher))) {
+        (byFamily[m.family || 'instinct'] ||= []).push({
+          key: `a:${ m.id }`, vendor: v, title: m.displayName || m.name, sub: `${ m.model } · AIM · ${ (m.gpus || []).slice(0, 3).join(', ') }`, deployed: false, make: () => modelFromAim(m),
+        });
+      }
+      for (const fam of ['instinct', 'radeon', 'epyc', 'science']) {
+        if (byFamily[fam]?.length) sections.push({ key: `amd:aim:${ fam }`, label: `AIM catalog · ${ AIM_FAMILY[fam] }`, items: byFamily[fam] });
       }
     }
-    if (!items.length) continue;
+    if (!sections.length) continue;
     const b = badge(v);
 
     groups.push({
-      vendor: v, label: b?.label || 'Vendor-neutral', color: b?.color || 'var(--muted)', items: items.slice(0, PER_GROUP), more: Math.max(0, items.length - PER_GROUP),
+      vendor: v, label: b?.label || 'Vendor-neutral', color: b?.color || 'var(--muted)', count: sections.reduce((n, x) => n + x.items.length, 0), sections,
     });
   }
 
@@ -326,13 +359,9 @@ const apply = reactive({
 });
 
 async function clusterName(): Promise<string> {
-  try {
-    const c = await store.dispatch('rancher/request', { url: `/v1/management.cattle.io.clusters/${ encodeURIComponent(props.factory.cluster) }`, timeout: 10000 });
+  await loadClusterNames(store);
 
-    return c?.spec?.displayName || props.factory.cluster;
-  } catch {
-    return props.factory.cluster;
-  }
+  return displayClusterName(props.factory.cluster);
 }
 
 async function startApply() {
@@ -972,30 +1001,65 @@ function close() {
             :key="g.vendor"
             class="pick-group"
           >
-            <h5 :style="{ color: g.color }">
-              {{ g.label }}
-            </h5>
             <button
-              v-for="p in g.items"
-              :key="p.key"
               type="button"
-              class="pick-item"
-              @click="addPick(p)"
+              class="fold-head vendor"
+              :style="{ borderLeftColor: g.color }"
+              :aria-expanded="isOpen(g.vendor, false)"
+              @click="toggle(g.vendor, false)"
             >
-              <span class="pi-title">{{ p.title }}
-                <span
-                  v-if="!p.deployed"
-                  class="nd"
-                >not deployed</span>
-              </span>
-              <span class="text-muted small">{{ p.sub }}</span>
+              <i :class="isOpen(g.vendor, false) ? 'icon icon-chevron-down' : 'icon icon-chevron-right'" />
+              <span :style="{ color: g.color }">{{ g.label }}</span>
+              <span class="count">{{ g.count }}</span>
             </button>
-            <p
-              v-if="g.more"
-              class="text-muted small"
+            <div
+              v-if="isOpen(g.vendor, false)"
+              class="fold-body"
             >
-              {{ g.more }} more; refine the search.
-            </p>
+              <div
+                v-for="sec in g.sections"
+                :key="sec.key"
+              >
+                <button
+                  type="button"
+                  class="fold-head section"
+                  :aria-expanded="isOpen(sec.key, sec.key.endsWith(':deployed'))"
+                  @click="toggle(sec.key, sec.key.endsWith(':deployed'))"
+                >
+                  <i :class="isOpen(sec.key, sec.key.endsWith(':deployed')) ? 'icon icon-chevron-down' : 'icon icon-chevron-right'" />
+                  {{ sec.label }}
+                  <span class="count">{{ sec.items.length }}</span>
+                </button>
+                <div
+                  v-if="isOpen(sec.key, sec.key.endsWith(':deployed'))"
+                  class="fold-items"
+                >
+                  <button
+                    v-for="p in sec.items.slice(0, shown(sec.key))"
+                    :key="p.key"
+                    type="button"
+                    class="pick-item"
+                    @click="addPick(p)"
+                  >
+                    <span class="pi-title">{{ p.title }}
+                      <span
+                        v-if="!p.deployed"
+                        class="nd"
+                      >not deployed</span>
+                    </span>
+                    <span class="text-muted small">{{ p.sub }}</span>
+                  </button>
+                  <button
+                    v-if="sec.items.length > shown(sec.key)"
+                    type="button"
+                    class="btn btn-sm role-link"
+                    @click="folds.shown[sec.key] = shown(sec.key) + PAGE"
+                  >
+                    Show {{ Math.min(PAGE, sec.items.length - shown(sec.key)) }} more of {{ sec.items.length - shown(sec.key) }}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
         <p class="text-muted small">
@@ -1126,7 +1190,12 @@ input.invalid { border-color: var(--error); }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 .pick-search { width: 100%; height: 36px; margin-bottom: 10px; }
 .pick-list { max-height: 52vh; overflow-y: auto; }
-.pick-group h5 { margin: 12px 0 6px; font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .03em; }
+.pick-group { margin-bottom: 6px; }
+.fold-head { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; cursor: pointer; color: var(--body-text); padding: 6px 4px; }
+.fold-head.vendor { font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .03em; border-left: 3px solid; padding-left: 8px; background: var(--box-bg, transparent); }
+.fold-head.section { font-size: 13px; padding-left: 18px; }
+.fold-head .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 9px; background: var(--border); color: var(--body-text); }
+.fold-items { padding: 2px 0 6px 18px; }
 .pick-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 7px 10px; margin-bottom: 4px;
   border: 1px solid var(--border); border-radius: 5px; background: var(--body-bg); color: var(--body-text); cursor: pointer; }
 .pick-item:hover { border-color: var(--primary); }

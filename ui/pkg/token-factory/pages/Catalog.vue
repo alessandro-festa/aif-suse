@@ -16,6 +16,7 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
+import { clusterName, loadClusterNames } from '../services/clusters';
 import {
   loadCatalog, publishOffering, unpublishOffering, discoverEngines, registerCatalogEntry, unregisterCatalogEntry,
   OFFERING_ID_RE, CATALOG_NAME_RE, ENGINE_LABELS, type CatalogItem, type CatalogOffer, type Factory, type EngineCandidate,
@@ -45,6 +46,8 @@ const SHIPPED_CATALOGS = ['ngc', 'aim'];
 
 const vm = getCurrentInstance()!.proxy as any;
 const store = vm.$store;
+
+loadClusterNames(store);
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
@@ -778,7 +781,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               <dt>Modality</dt><dd>{{ detailItem.data.modality || '—' }}</dd>
               <dt>Context</dt><dd>{{ detailItem.data.maxModelLen ? `${ Number(detailItem.data.maxModelLen).toLocaleString('en') } tokens` : '—' }}</dd>
               <dt>Engine</dt><dd>{{ engineLabel(detailItem.data.engine) }}</dd>
-              <dt>Runs on</dt><dd>{{ detailItem.cluster }} · namespace {{ detailItem.namespace }}</dd>
+              <dt>Runs on</dt><dd>{{ clusterName(detailItem.cluster) }} · namespace {{ detailItem.namespace }}</dd>
               <dt>Engine endpoint</dt><dd><code class="small">{{ detailItem.data.apiBase || '—' }}</code></dd>
               <template v-if="detailAim">
                 <dt>AMD AIM</dt>

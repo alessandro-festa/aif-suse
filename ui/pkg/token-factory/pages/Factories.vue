@@ -9,6 +9,7 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
+import { clusterName, loadClusterNames } from '../services/clusters';
 import StackedBars from '../components/StackedBars.vue';
 import {
   listFactories, loadFactorySummary, loadLiveMinutes, createFactory, listClusters, FACTORY_NAME_RE,
@@ -22,6 +23,8 @@ import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 
 const vm = getCurrentInstance()!.proxy as any;
 const store = vm.$store;
+
+loadClusterNames(store);
 
 const loading = ref(true);
 const error = ref('');
@@ -368,7 +371,7 @@ onMounted(() => load());
                 :label="f.phase"
               />
             </td>
-            <td>{{ f.cluster }}</td>
+            <td>{{ clusterName(f.cluster) }}</td>
             <td>
               <code
                 v-if="f.endpoint"

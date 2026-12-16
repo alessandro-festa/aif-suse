@@ -8,6 +8,7 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
+import { clusterName, loadClusterNames } from '../services/clusters';
 import StackedBars from '../components/StackedBars.vue';
 import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
@@ -29,6 +30,8 @@ import { BLANK_CLUSTER, PAGES, routeName } from '../config';
 
 const vm = getCurrentInstance()!.proxy as any;
 const store = vm.$store;
+
+loadClusterNames(store);
 
 type TabId = 'tenants' | 'usage' | 'keys' | 'tiers' | 'models';
 const TABS: { id: TabId; label: string }[] = [
@@ -407,7 +410,7 @@ function back() {
             class="meta text-muted"
           >
             <span>Namespace <b>{{ factory.namespace }}</b></span>
-            <span>Cluster <b>{{ factory.cluster }}</b></span>
+            <span>Cluster <b>{{ clusterName(factory.cluster) }}</b></span>
             <span>Blueprint <b>tf-factory {{ factory.version }}</b></span>
             <span v-if="factory.endpoint">Endpoint <code>{{ factory.endpoint }}</code></span>
           </div>
@@ -1088,10 +1091,12 @@ function back() {
                 v-for="t in tiers"
                 :key="t.name"
               >
-                <td><span
-                  class="tier"
-                  :class="t.name"
-                >{{ t.name }}</span></td>
+                <td>
+                  <span
+                    class="tier"
+                    :class="t.name"
+                  >{{ t.name }}</span>
+                </td>
                 <td class="num">
                   {{ fmtInt(t.rpm) }}
                 </td>
