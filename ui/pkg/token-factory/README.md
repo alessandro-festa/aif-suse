@@ -4,10 +4,11 @@ Adds the **Factories** group to the SUSE AI Factory menu (between Blueprints and
 
 | Page | What the admin sees |
 |---|---|
-| Factories → Overview | Every Token Factory (AIWorkload of the `tf-factory` Blueprint): status (Deploying until Ready), endpoint, tenants, 30-day tokens and showback. **Create factory** (namespace, generated `tf-credentials`, `tf-tiers`, AIWorkload). **Tokens per minute** live chart, foldable, folded by default |
-| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap, **Change tier**, **offerings & rates**), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Tiers (create, edit, delete tenant plans), Offerings (prices, source, unpublish) |
+| Factories → Overview | Every Token Factory (AIWorkload of the `tf-factory` Blueprint): status (Deploying until Ready), endpoint, tenants, 30-day tokens and showback. **Create factory** (namespace, generated `tf-credentials`, `tf-tiers`, AIWorkload, optional semantic router). **Tokens per minute** live chart, foldable, folded by default |
+| Factory (click a row) | Tenants (create with a one-time access code, new code, suspend/resume, delete, month-to-date vs cap, **Change tier**, **offerings & rates**), Usage (daily input/output tokens, by tenant, offering, key), API keys (revoke), Tiers (create, edit, delete tenant plans), Offerings (prices, source, unpublish, Router settings with router health, Engine settings for Dynamo), tenant **Capacity** (shared, or dedicated: own Dynamo instance, KAI queue, weight, node, preemptible, tenant-only offering), **Delete factory** (cascade) |
 | Factories → Catalog | Apps-style cards. **Deployed** models (registered by `tf-engine-*` Blueprints or with *Register model*) show specs, which factories offer them and at what price, *Publish to factory* / *Unpublish*, and a curl snippet. **NGC catalog** cards show every NGC model NIM as a showcase (not deployable from here) |
 | Factories → Tenants | All tenants across factories, filter "needs attention" (suspended, near or projected over cap) |
+| Factories → Scheduling | Per cluster: GPU nodes (device plugin or DRA), Token Factory KAI queues with weights (edit UI queues, *New queue*), share of free GPUs, GPU workloads with queue, preemptible, node and why a pod waits (`services/scheduling.ts`) |
 
 It does not replace aif-ui: it contributes pages to aif-ui's `suseai` product. In M3 the pages
 move into aif-ui itself behind Settings → Modules (see aif-tf `docs/prd/PRD-05-tf-ui.md`).

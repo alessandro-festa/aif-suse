@@ -14,13 +14,14 @@ import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
 import RouterSettings from '../components/RouterSettings.vue';
 import DynamoSettings from '../components/DynamoSettings.vue';
+import TenantCapacity from '../components/TenantCapacity.vue';
 import { dgdRefFromEntry } from '../services/dynamo';
 import { isRouterOffering as routerOffering, hasRouter as routerDeployed, installRouter } from '../services/router';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
   deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, removeBlueprintOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
   listPlatformCatalog, catalogEntryFor, publishOffering, endpointReachableFrom, deleteFactory, deleteSteps, type DeleteStep, loadLiveMinutes, loadRouterUsage, modelsOf, ROUTER_MODEL_GROUP, ROUTER_MAX_PAGES,
-  type ModelPoint, type RouterUsage, type Totals, type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
+  type ModelPoint, type RouterUsage, type Totals, type Factory, type FactoryData, type Tenant, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
 } from '../services/token-factory';
 import {
   loadPacks, resolvePacks, vendorBadge, type PackState, type VendorBadge
@@ -317,9 +318,14 @@ const customCap = (t: TenantRow) => { const tier = tierOf(t.defaultTier);
 
 // ---------- create tenant ----------
 const create = reactive({
-  show: false, busy: false, error: '', code: '', portalName: '',
-  form: { name: '', displayName: '', contact: '', defaultTier: 'standard', cap: '0', budget: '' },
+  show: false, busy: false, error: '', code: '', portalName: '', tenant: null as Tenant | null,
+  form: {
+    name: '', displayName: '', contact: '', defaultTier: 'standard', cap: '0', budget: '', dedicated: false
+  },
 });
+// Capacity drawer (shared / dedicated model instance with KAI queue and weight)
+const capacityFor = ref<Pick<Tenant, 'id' | 'name' | 'displayName' | 'defaultTier'> | null>(null);
+const dedicatedOf = (t: Pick<Tenant, 'id'>) => (data.value?.offerings || []).find(o => o.dedicatedTo === t.id)?.id || '';
 const tierOptions = computed(() => tiers.value.map(t => ({ label: `${ t.name } · ${ capLabel(t.monthlyTokenCap) } · ${ t.rpm } req/min`, value: t.name })));
 const nameValid = computed(() => TENANT_NAME_RE.test(create.form.name));
 
@@ -336,8 +342,12 @@ watch(() => create.form.defaultTier, (name) => {
 function openCreate() {
   const first = tierOf('standard')?.name || tiers.value[0]?.name || 'standard';
 
-  Object.assign(create, { show: true, busy: false, error: '', code: '', portalName: '' });
-  Object.assign(create.form, { name: '', displayName: '', contact: '', defaultTier: first, ...tierDefaults(first) });
+  Object.assign(create, {
+    show: true, busy: false, error: '', code: '', portalName: '', tenant: null
+  });
+  Object.assign(create.form, {
+    name: '', displayName: '', contact: '', defaultTier: first, dedicated: false, ...tierDefaults(first)
+  });
 }
 
 // ---------- change a tenant's tier ----------
@@ -435,6 +445,7 @@ async function submitCreate() {
 
     create.code = res.accessCode;
     create.portalName = res.tenant.name;
+    create.tenant = res.tenant;
     await load();
   } catch (e: any) {
     create.error = errMsg(e, 'Cannot create tenant');
@@ -786,6 +797,11 @@ function back() {
                       class="tier"
                       :class="t.defaultTier"
                     >{{ t.defaultTier }}</span>
+                    <span
+                      v-if="dedicatedOf(t)"
+                      class="tier dedicated"
+                      :title="`Dedicated capacity: ${ dedicatedOf(t) }`"
+                    >dedicated</span>
                     <div
                       v-if="customCap(t) || Object.keys(t.rates).length || t.allowedModels.length"
                       class="text-muted small"
@@ -827,6 +843,13 @@ function back() {
                       @click="openMove(t)"
                     >
                       Change tier
+                    </button>
+                    <button
+                      class="btn btn-sm role-link"
+                      type="button"
+                      @click="capacityFor = t"
+                    >
+                      Capacity
                     </button>
                     <button
                       class="btn btn-sm role-link"
@@ -1770,6 +1793,13 @@ function back() {
                 sub-label="Enforced by the gateway"
               />
             </div>
+            <label class="dedicated-check">
+              <input
+                v-model="create.form.dedicated"
+                type="checkbox"
+              >
+              Dedicated capacity: its own model instance, KAI queue and weight (set up next)
+            </label>
           </div>
           <div class="modal-buttons">
             <button
@@ -1798,6 +1828,14 @@ function back() {
             label="Access code"
           />
           <div class="modal-buttons">
+            <button
+              v-if="create.form.dedicated && create.tenant"
+              class="btn role-secondary"
+              type="button"
+              @click="capacityFor = create.tenant; create.show = false"
+            >
+              Set up dedicated capacity
+            </button>
             <button
               class="btn role-primary"
               type="button"
@@ -2056,6 +2094,17 @@ function back() {
       </div>
     </AppModal>
 
+    <!-- Tenant capacity (shared / dedicated) -->
+    <transition name="tf-drawer">
+      <TenantCapacity
+        v-if="capacityFor && factory"
+        :factory="factory"
+        :tenant="capacityFor"
+        @close="capacityFor = null"
+        @changed="load()"
+      />
+    </transition>
+
     <!-- Engine settings (NVIDIA Dynamo offerings) -->
     <transition name="tf-drawer">
       <DynamoSettings
@@ -2257,6 +2306,9 @@ tr.selected > td { background: var(--body-bg); }
 .tier { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); }
 .tier.interactive { border-color: var(--success); }
 .tier.batch { border-color: var(--info, var(--primary)); }
+.tier.dedicated { margin-left: 4px; border-color: #76b900; color: #76b900; }
+.dedicated-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.dedicated-check input { width: auto; }
 .status-text { font-size: 13px; white-space: nowrap; }
 .status-text.good { color: var(--success); }
 .status-text.critical { color: var(--error); }

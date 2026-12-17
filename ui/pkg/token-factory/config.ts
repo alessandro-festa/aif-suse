@@ -10,6 +10,7 @@ export const PAGES = {
   CATALOG:  'tf-catalog',
   TENANTS:  'tf-tenants',
   FACTORY:  'tf-factory',
+  SCHEDULING: 'tf-scheduling',
 } as const;
 
 export const routeName = (page: string): string => `c-cluster-${ PRODUCT }-${ page }`;

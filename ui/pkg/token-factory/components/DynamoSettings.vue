@@ -13,6 +13,9 @@ import {
   loadMetrics, loadWorkerPods, loadDeviceMemory, cacheClaimName, catalogName,
   type DynamoSpec, type DynamoModel, type DynamoPlatform, type DynamoMetrics,
 } from '../services/dynamo';
+import {
+  listQueues, listGpuNodes, type KaiQueue, type GpuNode
+} from '../services/scheduling';
 
 const props = defineProps<{
   /** Edit: the model's cluster, namespace and DGD name. Create: omit name; clusters lists where Dynamo may run. */
@@ -38,6 +41,8 @@ const current = ref<DynamoModel | null>(null);
 const platform = ref<DynamoPlatform | null>(null);
 const platforms = reactive<Record<string, DynamoPlatform>>({});
 const device = ref<{ gib: number; unified: boolean }>({ gib: 0, unified: false });
+const queueInfo = ref<KaiQueue[]>([]);
+const nodes = ref<GpuNode[]>([]);
 const pods = ref<Awaited<ReturnType<typeof loadWorkerPods>>>([]);
 const metrics = ref<DynamoMetrics | null>(null);
 const metricsError = ref('');
@@ -58,12 +63,16 @@ function errMsg(e: any, fallback: string): string {
 
 async function loadPlatform(id: string) {
   if (!id) return;
-  const [p, d] = await Promise.all([detectPlatform(store, id, spec.value.namespace), loadDeviceMemory(store, id)]);
+  const [p, d, q, n] = await Promise.all([
+    detectPlatform(store, id, spec.value.namespace), loadDeviceMemory(store, id), listQueues(store, id).catch(() => null), listGpuNodes(store, id),
+  ]);
 
   platforms[id] = p;
   if (id === cluster.value) {
     platform.value = p;
     device.value = d;
+    queueInfo.value = q || [];
+    nodes.value = n;
   }
 }
 
@@ -149,6 +158,20 @@ const queueOptions = computed(() => {
   if (spec.value.queue) q.add(spec.value.queue);
 
   return [...q];
+});
+const claimQueue = computed(() => (spec.value.gpu.kind === 'claim' ? platform.value?.claimQueues?.[spec.value.gpu.claimName] || '' : ''));
+const queueLabel = (name: string) => {
+  const q = queueInfo.value.find(x => x.name === name);
+
+  if (!q) return name;
+  const who = q.tier ? 'tier' : q.tenant ? `tenant ${ q.tenant }` : '';
+
+  return `${ name } · weight ${ q.weight || '–' }${ who ? ` · ${ who }` : '' }`;
+};
+const nodeOptions = computed(() => {
+  const list = nodes.value.filter(n => n.gpus > 0 || n.name === spec.value.node);
+
+  return list.length ? list : nodes.value;
 });
 const estimate = computed(() => (device.value.gib ? memoryEstimateGiB(spec.value, device.value.gib) : 0));
 const ROUTER_HELP: Record<string, string> = {
@@ -501,10 +524,38 @@ function close() {
                 v-for="q in queueOptions"
                 :key="q"
                 :value="q"
-              >{{ q }}</option>
+              >{{ queueLabel(q) }}</option>
             </select>
-            <span class="hint">KAI places workers by queue priority and quota (tf-interactive, tf-standard, tf-batch).</span>
+            <span class="hint">KAI places workers by queue weight and quota. Manage queues and weights in <b>Scheduling</b>.</span>
           </label>
+          <label>Node
+            <select
+              v-model="spec.node"
+              class="rs-select"
+              @change="touch"
+            >
+              <option value="">Any node (scheduler picks)</option>
+              <option
+                v-for="n in nodeOptions"
+                :key="n.name"
+                :value="n.name"
+              >{{ n.name }}{{ n.product ? ` · ${n.gpus} × ${n.product}` : '' }}</option>
+            </select>
+            <span class="hint">Pins the worker to this node (nodeSelector).</span>
+          </label>
+          <label class="check">
+            <input
+              v-model="spec.preemptible"
+              type="checkbox"
+              :disabled="!spec.queue"
+              @change="touch"
+            >
+            Preemptible: KAI may stop it to make room for heavier queues
+          </label>
+          <span
+            v-if="spec.tenant"
+            class="hint"
+          >Dedicated capacity of tenant <b>{{ spec.tenant.alias }}</b> ({{ spec.tenant.factory }}). Change its weight in the tenant's Capacity.</span>
           <label>GPU
             <select
               v-model="gpuChoice"
@@ -518,7 +569,11 @@ function close() {
               <option value="device">Whole GPU (nvidia.com/gpu)</option>
             </select>
             <span
-              v-if="spec.gpu.kind === 'claim' && spec.queue"
+              v-if="spec.gpu.kind === 'claim' && spec.queue && claimQueue && claimQueue !== spec.queue"
+              class="hint warn"
+            >KAI runs every pod of the shared claim <code>{{ spec.gpu.claimName }}</code> in queue <code>{{ claimQueue }}</code>: pick that queue, or the worker stays Pending.</span>
+            <span
+              v-else-if="spec.gpu.kind === 'claim' && spec.queue && !claimQueue"
               class="hint"
             >The claim needs the label <code>kai.scheduler/queue</code> for KAI to place pods that share it.</span>
           </label>
@@ -679,6 +734,7 @@ fieldset.grid { border: 0; padding: 0; margin: 0; display: grid; grid-template-c
 fieldset.grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 fieldset.grid label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+.hint.warn { color: var(--warning); }
 .tf-drawer input:not([type=checkbox]), .rs-select { height: 30px; padding: 3px 8px; font-size: 13px; }
 .advanced { margin-top: 16px; }
 .advanced summary { cursor: pointer; font-weight: 600; font-size: 13px; margin-bottom: 10px; }

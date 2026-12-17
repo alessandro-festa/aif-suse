@@ -19,6 +19,14 @@ export const MANAGED_BY_LABEL = 'token-factory.suse.com/managed-by';
 export const DEFAULT_RUNTIME_IMAGE = 'nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.1';
 export const KAI_SCHEDULER = 'kai-scheduler';
 export const KAI_QUEUE_LABEL = 'kai.scheduler/queue';
+/** KAI priority classes (installed by the KAI chart): below 100 is preemptible. */
+export const KAI_PRIORITY_INFERENCE = 'inference';
+export const KAI_PRIORITY_PREEMPTIBLE = 'build-preemptible';
+export const TENANT_LABEL = 'token-factory.suse.com/tenant';
+export const FACTORY_LABEL = 'token-factory.suse.com/factory';
+export const TEAM_ANNOTATION = 'token-factory.suse.com/team-id';
+export const WEIGHT_ANNOTATION = 'token-factory.suse.com/weight';
+const HOSTNAME_LABEL = 'kubernetes.io/hostname';
 export const ROUTER_MODES = ['kv', 'round-robin', 'random'] as const;
 export type RouterMode = typeof ROUTER_MODES[number];
 
@@ -55,6 +63,21 @@ export interface DynamoSpec {
   workerCpu:            string;
   workerMemory:         string;
   cacheSize:            string;
+  /** KAI: may be preempted for heavier work (priority class below 100), else non-preemptible `inference`. */
+  preemptible:          boolean;
+  /** Pin the worker to one node ('' = any node the scheduler picks). */
+  node:                 string;
+  /** Dedicated capacity: the tenant this instance serves (null = shared). */
+  tenant:               TenantRef | null;
+}
+
+/** A tenant that owns a dedicated model instance (aif-tf PRD-02 TF-FL-017). */
+export interface TenantRef {
+  factory: string;
+  teamId:  string;
+  alias:   string;
+  /** The tenant's weight (1–100), kept on the instance: on a shared DRA claim KAI uses the claim's queue instead. */
+  weight?: number;
 }
 
 const DNS_RE = /^[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$/;
@@ -86,6 +109,9 @@ export function defaultSpec(model = '', namespace = 'ns-models'): DynamoSpec {
     workerCpu:            '1',
     workerMemory:         '6Gi',
     cacheSize:            '20Gi',
+    preemptible:          false,
+    node:                 '',
+    tenant:               null,
   };
 }
 
@@ -103,6 +129,8 @@ export function validateSpec(s: DynamoSpec): string[] {
   if (!(s.maxNumSeqs >= 1 && Number.isInteger(s.maxNumSeqs))) e.push('Concurrent sequences: at least 1.');
   if (!(ROUTER_MODES as readonly string[]).includes(s.routerMode)) e.push('Router mode: kv, round-robin or random.');
   if (s.gpu.kind === 'claim' && !DNS_RE.test(s.gpu.claimName)) e.push('GPU claim: the name of a ResourceClaim in the namespace.');
+  if (s.node && !/^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/.test(s.node)) e.push('Node: the name of a node of the cluster.');
+  if (s.preemptible && !s.queue) e.push('Preemptible needs a KAI queue (the default scheduler does not preempt by priority).');
 
   return e;
 }
@@ -133,16 +161,25 @@ export const catalogName = (s: Pick<DynamoSpec, 'name'>) => `tf-catalog-${ s.nam
 export const frontendBase = (s: Pick<DynamoSpec, 'name' | 'namespace'>) => `http://${ s.name }-frontend.${ s.namespace }.svc.cluster.local:8000/v1`;
 
 const uiLabels = { [MANAGED_BY_LABEL]: 'ui', 'token-factory.suse.com/engine': 'dynamo' };
+const tenantLabels = (s: Pick<DynamoSpec, 'tenant'>) => (s.tenant ? { [TENANT_LABEL]: s.tenant.alias, [FACTORY_LABEL]: s.tenant.factory } : {});
 
 /** The DynamoGraphDeployment for a spec (pure). KAI: schedulerName and queue set in the pod template (Dynamo injects them only on its Grove path). */
 export function renderDgd(s: DynamoSpec): Record<string, any> {
-  const podMeta = { labels: { 'token-factory.suse.com/role': 'engine', ...(s.queue ? { [KAI_QUEUE_LABEL]: s.queue } : {}) } };
+  const podMeta = { labels: { 'token-factory.suse.com/role': 'engine', ...tenantLabels(s), ...(s.queue ? { [KAI_QUEUE_LABEL]: s.queue } : {}) } };
 
   return {
     apiVersion: 'nvidia.com/v1beta1',
     kind:       'DynamoGraphDeployment',
     metadata:   {
-      name: s.name, namespace: s.namespace, labels: { ...uiLabels }, annotations: { 'token-factory.suse.com/display-name': s.displayName, ...(s.queue ? { 'nvidia.com/kai-scheduler-queue': s.queue } : {}) },
+      name:        s.name,
+      namespace:   s.namespace,
+      labels:      { ...uiLabels, ...tenantLabels(s) },
+      annotations: {
+        'token-factory.suse.com/display-name': s.displayName,
+        ...(s.queue ? { 'nvidia.com/kai-scheduler-queue': s.queue } : {}),
+        ...(s.tenant ? { [TEAM_ANNOTATION]: s.tenant.teamId } : {}),
+        ...(s.tenant?.weight ? { [WEIGHT_ANNOTATION]: String(s.tenant.weight) } : {}),
+      },
     },
     spec: {
       components: [
@@ -166,7 +203,8 @@ export function renderDgd(s: DynamoSpec): Record<string, any> {
           podTemplate: {
             metadata: podMeta,
             spec:     {
-              ...(s.queue ? { schedulerName: KAI_SCHEDULER } : {}),
+              ...(s.queue ? { schedulerName: KAI_SCHEDULER, priorityClassName: s.preemptible ? KAI_PRIORITY_PREEMPTIBLE : KAI_PRIORITY_INFERENCE } : {}),
+              ...(s.node ? { nodeSelector: { [HOSTNAME_LABEL]: s.node } } : {}),
               ...(s.gpu.kind === 'claim' ? { resourceClaims: [{ name: 'gpu', resourceClaimName: s.gpu.claimName }] } : {}),
               containers: [{
                 name:       'main',
@@ -208,12 +246,13 @@ export function renderCatalog(s: DynamoSpec, accelerator = 'nvidia-gpu'): Record
     kind:       'ConfigMap',
     metadata:   {
       name: catalogName(s), namespace: s.namespace, labels: {
-        ...uiLabels, [TF_CATALOG_LABEL]: 'platform', 'token-factory.suse.com/vendor': 'nvidia', 'token-factory.suse.com/registered-by': 'ui',
+        ...uiLabels, ...tenantLabels(s), [TF_CATALOG_LABEL]: 'platform', 'token-factory.suse.com/vendor': 'nvidia', 'token-factory.suse.com/registered-by': 'ui',
       },
     },
     data: {
       name: s.servedModel, displayName: s.displayName || s.servedModel, engine: 'dynamo', vendor: 'nvidia', accelerator, modality: 'chat',
       servedModel: s.servedModel, apiBase: frontendBase(s), maxModelLen: String(s.maxModelLen), model: s.model,
+      ...(s.tenant ? { dedicatedTo: `${ s.tenant.factory }/${ s.tenant.alias }` } : {}),
     },
   };
 }
@@ -260,7 +299,21 @@ export function parseDgd(dgd: any): DynamoSpec {
     workerCpu:            String(c.resources?.requests?.cpu || d.workerCpu),
     workerMemory:         String(c.resources?.requests?.memory || d.workerMemory),
     cacheSize:            d.cacheSize,
+    preemptible:          ps.priorityClassName === KAI_PRIORITY_PREEMPTIBLE || ps.priorityClassName === 'train',
+    node:                 String(ps.nodeSelector?.[HOSTNAME_LABEL] || ''),
+    tenant:               tenantOf(dgd),
   };
+}
+
+function tenantOf(dgd: any): TenantRef | null {
+  const l = dgd?.metadata?.labels || {};
+
+  const a = dgd?.metadata?.annotations || {};
+  const weight = Number(a[WEIGHT_ANNOTATION]);
+
+  return l[TENANT_LABEL] && l[FACTORY_LABEL] ? {
+    factory: l[FACTORY_LABEL], alias: l[TENANT_LABEL], teamId: String(a[TEAM_ANNOTATION] || ''), ...(weight > 0 ? { weight } : {}),
+  } : null;
 }
 
 /** UI-owned (editable) or created by a Blueprint through Fleet/Helm (read-only here). */
@@ -310,7 +363,13 @@ export async function listDynamoModels(store: Dispatchable, cluster: string): Pr
   }));
 }
 
-export interface DynamoPlatform { installed: boolean; queues: string[]; claims: string[] }
+export interface DynamoPlatform {
+  installed:   boolean;
+  queues:      string[];
+  claims:      string[];
+  /** Shared DRA claims and their KAI queue label: KAI places every pod of a shared claim in that queue. */
+  claimQueues: Record<string, string>;
+}
 
 /** Is the Dynamo operator there (DGD API served), which KAI queues exist, which ResourceClaims the namespace has. */
 export async function detectPlatform(store: Dispatchable, cluster: string, namespace = 'ns-models'): Promise<DynamoPlatform> {
@@ -327,7 +386,9 @@ export async function detectPlatform(store: Dispatchable, cluster: string, names
     // leaf queues only: KAI places pods in leaf queues
     queues:    arr(queues?.items).filter((q: any) => !arr(q?.status?.childQueues).length && !arr(q?.spec?.children).length)
       .map((q: any) => String(q?.metadata?.name)).filter(n => n && !n.endsWith('-parent-queue')).sort(),
-    claims: arr(claims?.items).map((c: any) => String(c?.metadata?.name)).sort(),
+    claims:      arr(claims?.items).map((c: any) => String(c?.metadata?.name)).sort(),
+    claimQueues: Object.fromEntries(arr(claims?.items).filter((c: any) => c?.metadata?.labels?.[KAI_QUEUE_LABEL])
+      .map((c: any) => [String(c.metadata.name), String(c.metadata.labels[KAI_QUEUE_LABEL])])),
   };
 }
 

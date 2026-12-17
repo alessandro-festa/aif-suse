@@ -165,13 +165,15 @@ describe('dynamo k8s calls', () => {
             ]
           };
         }
-        if (p.url.includes('resourceclaims')) return { items: [{ metadata: { name: 'gpu-shared' } }] };
+        if (p.url.includes('resourceclaims')) return { items: [{ metadata: { name: 'gpu-shared', labels: { 'kai.scheduler/queue': 'tf-interactive' } } }, { metadata: { name: 'solo' } }] };
 
         return { items: [] };
       })
     };
 
-    expect(await detectPlatform(store, 'c-1')).toEqual({ installed: true, queues: ['tf-interactive'], claims: ['gpu-shared'] });
+    expect(await detectPlatform(store, 'c-1')).toEqual({
+      installed: true, queues: ['tf-interactive'], claims: ['gpu-shared', 'solo'], claimQueues: { 'gpu-shared': 'tf-interactive' },
+    });
   });
 });
 

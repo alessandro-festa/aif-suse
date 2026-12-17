@@ -13,9 +13,10 @@ export function init($plugin: IPlugin, store: any): void {
   } = $plugin.DSL(store, PRODUCT) as any;
 
   const pages: [string, string, number][] = [
-    [PAGES.OVERVIEW, 'Overview', 3],
-    [PAGES.CATALOG, 'Catalog', 2],
-    [PAGES.TENANTS, 'Tenants', 1],
+    [PAGES.OVERVIEW, 'Overview', 4],
+    [PAGES.CATALOG, 'Catalog', 3],
+    [PAGES.TENANTS, 'Tenants', 2],
+    [PAGES.SCHEDULING, 'Scheduling', 1],
   ];
 
   for (const [name, label, weight] of pages) {

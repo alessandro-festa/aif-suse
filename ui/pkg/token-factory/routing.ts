@@ -18,6 +18,9 @@ export default [
     name: routeName(PAGES.TENANTS), path: `${ BASE_PATH }/tenants`, component: () => import('./pages/Tenants.vue'), meta
   },
   {
+    name: routeName(PAGES.SCHEDULING), path: `${ BASE_PATH }/scheduling`, component: () => import('./pages/Scheduling.vue'), meta
+  },
+  {
     name: routeName(PAGES.FACTORY), path: `${ BASE_PATH }/f/:namespace/:name`, component: () => import('./pages/Factory.vue'), meta
   },
 ];

@@ -171,6 +171,8 @@ export interface Offering {
   /** Added at runtime (Publish); offerings from the Blueprint values cannot be removed here. */
   dbModel:     boolean;
   catalogRef:  string;
+  /** Dedicated offering: the team id it serves (model_info.tf_tenant; the gateway hook refuses other keys). '' = shared. */
+  dedicatedTo: string;
 }
 
 export interface FactoryUsage {
@@ -635,6 +637,7 @@ export async function listOfferings(store: Dispatchable, f: Factory): Promise<Of
       modelId:     info.id || '',
       dbModel:     info.db_model === true,
       catalogRef:  typeof info.tf_catalog === 'string' ? info.tf_catalog : '',
+      dedicatedTo: typeof info.tf_tenant === 'string' ? info.tf_tenant : '',
     };
   });
 }
@@ -943,6 +946,8 @@ export interface PublishRequest {
   inputPerM:   number;
   outputPerM:  number;
   catalogRef:  string;
+  /** Dedicated offering for one tenant (team id + alias); needs the tf-factory hook (0.2.0) to be enforced. */
+  tenant?:     { id: string; alias: string };
 }
 
 /** Adds an offering to a factory at runtime (LiteLLM /model/new, stored in its database). */
@@ -964,7 +969,9 @@ export async function publishOffering(store: Dispatchable, f: Factory, r: Publis
         input_cost_per_token:  r.inputPerM / 1e6,
         output_cost_per_token: r.outputPerM / 1e6,
       },
-      model_info: { engine: r.engine, display_name: r.displayName || r.id, tf_catalog: r.catalogRef },
+      model_info: {
+        engine: r.engine, display_name: r.displayName || r.id, tf_catalog: r.catalogRef, ...(r.tenant ? { tf_tenant: r.tenant.id, tf_tenant_alias: r.tenant.alias } : {}),
+      },
     },
   });
 }
