@@ -16,10 +16,12 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
-import { clusterName, loadClusterNames } from '../services/clusters';
+import { clusterName, loadClusterNames, allClusterIds } from '../services/clusters';
+import DynamoSettings from '../components/DynamoSettings.vue';
+import { dgdRefFromEntry } from '../services/dynamo';
 import {
   loadCatalog, publishOffering, unpublishOffering, discoverEngines, registerCatalogEntry, unregisterCatalogEntry,
-  OFFERING_ID_RE, CATALOG_NAME_RE, ENGINE_LABELS, type CatalogItem, type CatalogOffer, type Factory, type EngineCandidate,
+  OFFERING_ID_RE, CATALOG_NAME_RE, ENGINE_LABELS, endpointReachableFrom, type CatalogItem, type CatalogOffer, type Factory, type EngineCandidate,
 } from '../services/token-factory';
 import { matchNgc, type NgcModel } from '../services/ngc';
 import {
@@ -65,6 +67,14 @@ const publisher = ref('');
 const limit = ref(PAGE);
 const detailKey = ref('');
 const copied = ref(false);
+
+// NVIDIA Dynamo: Deploy on Dynamo (create) and Engine settings of a deployed Dynamo model (TF-EN-011/015).
+const dynamo = ref<{ create: boolean; clusters: string[]; ref: { cluster: string; namespace: string; name: string } | null } | null>(null);
+const nvidiaOn = computed(() => !packs.value.fromCluster || packs.value.enabled.some(p => p.vendor === 'nvidia'));
+
+async function openDeployDynamo() {
+  dynamo.value = { create: true, clusters: await allClusterIds(store).catch(() => ['local']), ref: null };
+}
 
 async function load() {
   loading.value = true;
@@ -250,10 +260,17 @@ function openFactory(namespace: string, name: string) {
 
 // ---------- publish ----------
 
+/** The chosen factory's cluster cannot call the entry's endpoint (a Service of another cluster). */
+const pubUnreachable = computed(() => {
+  const i = detailItem.value;
+  const f = factories.value.find(x => x.namespace === pub.factory);
+
+  return !!(i && f && !endpointReachableFrom(i, f.cluster));
+});
 const pub = reactive({
   show: false, busy: false, error: '', factory: '', id: '', displayName: '', input: '0.20', output: '0.60',
 });
-const factoryOptions = computed(() => factories.value.map(f => ({ label: `${ f.displayName } (${ f.namespace })`, value: f.namespace })));
+const factoryOptions = computed(() => factories.value.map(f => ({ label: `${ f.displayName } (${ f.namespace }) · ${ clusterName(f.cluster) }`, value: f.namespace })));
 
 function openPublish() {
   const i = detailItem.value;
@@ -423,13 +440,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           </template>
         </p>
       </div>
-      <button
-        class="btn role-primary"
-        type="button"
-        @click="openRegister"
-      >
-        Register model
-      </button>
+      <div class="header-actions">
+        <button
+          v-if="nvidiaOn"
+          class="btn role-secondary"
+          type="button"
+          @click="openDeployDynamo"
+        >
+          Deploy on Dynamo
+        </button>
+        <button
+          class="btn role-primary"
+          type="button"
+          @click="openRegister"
+        >
+          Register model
+        </button>
+      </div>
     </header>
 
     <div class="toolbar">
@@ -900,7 +927,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
           <section class="danger-zone">
             <button
-              v-if="!detailItem.managed"
+              v-if="dgdRefFromEntry(detailItem)"
+              class="btn btn-sm role-secondary"
+              type="button"
+              @click="dynamo = { create: false, clusters: [], ref: dgdRefFromEntry(detailItem) }"
+            >
+              Engine settings
+            </button>
+            <button
+              v-if="!detailItem.managed && !dgdRefFromEntry(detailItem)"
               class="btn btn-sm role-secondary"
               type="button"
               @click="unregister"
@@ -908,7 +943,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               Remove from catalog
             </button>
             <span
-              v-else
+              v-else-if="detailItem.managed"
               class="text-muted small"
             >Registered by a Blueprint ({{ detailItem.namespace }}/{{ detailItem.name }}).</span>
           </section>
@@ -1033,6 +1068,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
             label="Factory"
             :options="factoryOptions"
           />
+          <Banner
+            v-if="pubUnreachable && detailItem"
+            color="warning"
+          >
+            This model runs on {{ clusterName(detailItem.cluster) }} at a cluster-internal address (<code>{{ detailItem.data.apiBase }}</code>), which the factory on
+            {{ clusterName(factories.find(x => x.namespace === pub.factory)?.cluster) }} cannot reach. Requests would fail. Publish it to a factory on
+            {{ clusterName(detailItem.cluster) }}, or register the model with an external endpoint (NodePort, LoadBalancer or Ingress).
+          </Banner>
           <LabeledInput
             v-model:value="pub.id"
             label="Offering id"
@@ -1066,7 +1109,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <button
             class="btn role-primary"
             type="button"
-            :disabled="pub.busy || !pub.factory || !OFFERING_ID_RE.test(pub.id)"
+            :disabled="pub.busy || !pub.factory || !OFFERING_ID_RE.test(pub.id) || pubUnreachable"
             @click="submitPublish"
           >
             {{ pub.busy ? 'Publishing…' : 'Publish' }}
@@ -1229,10 +1272,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
         </div>
       </div>
     </AppModal>
+
+    <transition name="tf-drawer">
+      <DynamoSettings
+        v-if="dynamo"
+        :cluster="dynamo.ref?.cluster"
+        :namespace="dynamo.ref?.namespace"
+        :name="dynamo.ref?.name"
+        :clusters="dynamo.clusters"
+        @close="dynamo = null"
+        @applied="load()"
+      />
+    </transition>
   </main>
 </template>
 
 <style scoped>
+.header-actions { display: flex; gap: 10px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 16px; }
 .sub { margin-top: 4px; max-width: 820px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }

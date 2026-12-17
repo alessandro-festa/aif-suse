@@ -424,3 +424,59 @@ describe('multi-cluster routing (TF-SR-035)', () => {
     expect(hardwareMismatchesByCluster(cfg, 'c-gpu', { 'c-gpu': { nvidia: true, amd: false } })).toEqual([]);
   });
 });
+
+describe('router install (TF-SR-030)', () => {
+  const nf = Object.assign(new Error('nf'), { _status: 404 });
+  const f = { cluster: 'c-1', namespace: 'tf-new', name: 'new' };
+  const qwen = entry('qwen3.5-2b', 'http://qwen3-5-2b-frontend.ns-models.svc.cluster.local:8000/v1', { engine: 'dynamo' });
+
+  it('starter config: one model as default, valid', async() => {
+    const { starterRouter } = await import('../services/router');
+    const cfg = starterRouter(qwen, 'c-1');
+
+    expect(cfg.defaultModel).toBe('qwen3.5-2b');
+    expect(cfg.models).toHaveLength(1);
+    expect(validate(cfg)).toEqual([]);
+  });
+
+  it('writes tf-router-config when missing, then the tf-router AIWorkload', async() => {
+    const { installRouter } = await import('../services/router');
+    const calls: any[] = [];
+    const store = {
+      dispatch: vi.fn(async(_a: string, p: any) => {
+        calls.push(p);
+        if (!p.method) throw nf;
+
+        return {};
+      })
+    };
+
+    await installRouter(store, f, qwen);
+    const writes = calls.filter(c => c.method === 'POST');
+
+    expect(writes[0].data.metadata.name).toBe('tf-router-config');
+    expect(writes[1].url).toBe('/v1/aif-operator/api/v1/namespaces/tf-new/aiworkloads');
+    expect(writes[1].data).toMatchObject({ metadata: { name: 'tf-router-new' }, spec: { targetClusters: ['c-1'], source: { blueprint: { name: 'tf-router', version: '0.2.0' } } } });
+  });
+
+  it('keeps an existing config and tolerates an existing AIWorkload (409)', async() => {
+    const { installRouter } = await import('../services/router');
+    const store = {
+      dispatch: vi.fn(async(_a: string, p: any) => {
+        if (p.method === 'POST') throw Object.assign(new Error('exists'), { _status: 409 });
+
+        return { data: {} };
+      })
+    };
+
+    await expect(installRouter(store, f, qwen)).resolves.toBeUndefined();
+    expect(store.dispatch.mock.calls.filter(([, p]: any) => p.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('hasRouter: AIWorkload or catalog entry', async() => {
+    const { hasRouter } = await import('../services/router');
+
+    expect(await hasRouter({ dispatch: vi.fn(async() => { throw nf }) }, f)).toBe(false);
+    expect(await hasRouter({ dispatch: vi.fn(async(_a: string, p: any) => { if (p.url.includes('aiworkloads')) throw nf; return {}; }) }, f)).toBe(true);
+  });
+});

@@ -4,7 +4,7 @@
 // `global:` section. The router hot-reloads the ConfigMap (about a minute, the kubelet sync).
 import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import {
-  k8sBase, litellm, REQUEST_TIMEOUT, type CatalogEntry, type Factory, type Offering,
+  k8sBase, litellm, REQUEST_TIMEOUT, AIF_API, type CatalogEntry, type Factory, type Offering,
 } from './token-factory';
 import type { Pack, PackDetect } from './packs';
 import type { NgcModel } from './ngc';
@@ -726,4 +726,75 @@ export async function testPrompt(store: Dispatchable, f: Factory, text: string):
   });
 
   return routingFrom(res);
+}
+
+// ---------- install a router in a factory (TF-SR-030) ----------
+
+export const ROUTER_BLUEPRINT = { name: 'tf-router', version: '0.2.0' };
+const AIWL = (ns: string) => `/v1/aif-operator/api/v1/namespaces/${ encodeURIComponent(ns) }/aiworkloads`;
+
+/** Starter config: one model (the default) from a catalog entry; rules are added later in Router settings. */
+export function starterRouter(entry: CatalogEntry, factoryCluster: string): RouterConfig {
+  const m = modelFromEntry(entry, factoryCluster);
+
+  return { ...emptyRouter(), defaultModel: m.name, models: [m] };
+}
+
+/** Does the factory have its own router (AIWorkload tf-router-<factory>, or the router's catalog entry in its namespace)? */
+export async function hasRouter(store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace' | 'name'>): Promise<boolean> {
+  try {
+    // the operator API has no GET for one item (405); read the AIWorkload from the management cluster
+    await store.dispatch('rancher/request', { url: `${ AIF_API }/namespaces/${ encodeURIComponent(f.namespace) }/aiworkloads/tf-router-${ f.name }`, timeout: REQUEST_TIMEOUT });
+
+    return true;
+  } catch (e: any) {
+    if (!is404(e)) throw e;
+  }
+  try {
+    await store.dispatch('rancher/request', { url: cmUrl(f, 'tf-catalog-auto'), timeout: REQUEST_TIMEOUT });
+
+    return true;
+  } catch (e: any) {
+    if (!is404(e)) throw e;
+  }
+
+  return false;
+}
+
+/**
+ * Installs the vLLM-SR router in a factory: writes tf-router-config with a starter config (unless one exists; the
+ * router waits for it), then the tf-router AIWorkload (SAIF operator API). The router registers its catalog entry
+ * `auto` in the factory namespace; publish it as an offering once the gateway is up.
+ */
+export async function installRouter(store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace' | 'name'>, defaultEntry: CatalogEntry): Promise<void> {
+  let exists = false;
+
+  try {
+    await store.dispatch('rancher/request', { url: cmUrl(f, ROUTER_CONFIGMAP), timeout: REQUEST_TIMEOUT });
+    exists = true;
+  } catch (e: any) {
+    if (!is404(e)) throw e;
+  }
+  if (!exists) {
+    const cfg = starterRouter(defaultEntry, f.cluster);
+    const errs = validate(cfg);
+
+    if (errs.length) throw new Error(errs.join(' '));
+    await saveRouter(store, f, cfg);
+  }
+  await store.dispatch('rancher/request', {
+    url:     AIWL(f.namespace),
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    timeout: REQUEST_TIMEOUT,
+    data:    {
+      metadata: { name: `tf-router-${ f.name }` },
+      spec:     {
+        displayName: ROUTER_BLUEPRINT.name, deployStrategy: 'FleetBundle', targetNamespace: f.namespace, targetClusters: [f.cluster],
+        source:      { sourceType: 'Blueprint', blueprint: { ...ROUTER_BLUEPRINT } }, componentValues: [],
+      },
+    },
+  }).catch((e: any) => {
+    if ((e?._status || e?.status) !== 409) throw e;
+  });
 }

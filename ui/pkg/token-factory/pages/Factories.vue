@@ -9,11 +9,12 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
-import { clusterName, loadClusterNames } from '../services/clusters';
+import { clusterName, loadClusterNames, allClusterIds } from '../services/clusters';
+import { installRouter } from '../services/router';
 import StackedBars from '../components/StackedBars.vue';
 import {
-  listFactories, loadFactorySummary, loadLiveMinutes, createFactory, listClusters, FACTORY_NAME_RE,
-  modelsOf, type Factory, type Totals, type Day, type ModelPoint, type ClusterOption,
+  listFactories, loadFactorySummary, loadLiveMinutes, createFactory, listClusters, FACTORY_NAME_RE, TF_FACTORY_VERSION,
+  modelsOf, listPlatformCatalog, endpointReachableFrom, type Factory, type Totals, type Day, type ModelPoint, type ClusterOption, type CatalogEntry,
 } from '../services/token-factory';
 import { BadgeState } from '@components/BadgeState';
 import {
@@ -168,14 +169,29 @@ onUnmounted(() => clearInterval(timer));
 // ---------- create factory ----------
 const clusters = ref<ClusterOption[]>([]);
 const create = reactive({
-  show: false, busy: false, error: '', form: { name: '', displayName: '', cluster: '', version: '0.1.0' },
+  show: false, busy: false, error: '', warning: '', form: { name: '', displayName: '', cluster: '', version: TF_FACTORY_VERSION }, router: false, routerModel: '',
+});
+/** Catalog entries for the router's starter model: every cluster, without routers, reachable from the chosen cluster. */
+const catalog = ref<CatalogEntry[]>([]);
+const entryKey = (e: CatalogEntry) => `${ e.cluster }/${ e.namespace }/${ e.name }`;
+const routerModels = computed(() => catalog.value
+  .filter(e => e.data.engine !== 'vllm-sr' && endpointReachableFrom(e, create.form.cluster))
+  .map(e => ({ label: `${ e.data.displayName || e.data.name } · on ${ clusterName(e.cluster) }`, value: entryKey(e) })));
+
+watch(() => [create.form.cluster, create.router, routerModels.value.length], () => {
+  if (create.router && !routerModels.value.some(o => o.value === create.routerModel)) create.routerModel = routerModels.value[0]?.value || '';
 });
 const nameOk = computed(() => FACTORY_NAME_RE.test(create.form.name));
 
 async function openCreate() {
-  Object.assign(create, { show: true, busy: false, error: '' });
+  Object.assign(create, {
+    show: true, busy: false, error: '', warning: '', router: false, routerModel: ''
+  });
+  allClusterIds(store).then(cs => listPlatformCatalog(store, cs)).then((e) => {
+    catalog.value = e;
+  }).catch(() => null);
   Object.assign(create.form, {
-    name: '', displayName: '', cluster: create.form.cluster, version: '0.1.0'
+    name: '', displayName: '', cluster: create.form.cluster, version: TF_FACTORY_VERSION
   });
   if (!clusters.value.length) {
     try {
@@ -192,7 +208,19 @@ async function submitCreate() {
   create.busy = true;
   create.error = '';
   try {
-    await createFactory(store, { ...create.form, displayName: create.form.displayName.trim() });
+    const f = await createFactory(store, { ...create.form, displayName: create.form.displayName.trim() });
+    const entry = create.router ? catalog.value.find(e => entryKey(e) === create.routerModel) : null;
+
+    if (entry) {
+      try {
+        await installRouter(store, { ...f, cluster: create.form.cluster }, entry);
+      } catch (e: any) {
+        create.warning = `The factory was created, but the router could not be installed: ${ e?.message || e?.data?.message || 'unknown error' }. Add it from the factory's Offerings tab.`;
+        await load(true);
+
+        return;
+      }
+    }
     create.show = false;
     await load(true);
   } catch (e: any) {
@@ -473,7 +501,7 @@ onMounted(() => load());
         <h3>Create factory</h3>
         <p class="text-muted">
           Deploys the <code>tf-factory</code> Blueprint into its own namespace: a token-metered gateway (LiteLLM) with its
-          database, wired to the shared NVIDIA NIM pool. Credentials are generated and stored in the namespace.
+          database. It offers no models until you publish them from the Catalog. Credentials are generated and stored in the namespace.
         </p>
         <Banner
           v-if="create.error"
@@ -497,9 +525,37 @@ onMounted(() => load());
           <LabeledSelect
             v-model:value="create.form.cluster"
             label="Cluster"
+            sub-label="Where the gateway runs. Models on any cluster can be published to it, if their endpoint is reachable from here."
             :options="clusters.map(c => ({ label: c.name, value: c.id }))"
           />
+          <label class="router-check">
+            <input
+              v-model="create.router"
+              type="checkbox"
+            >
+            Include the semantic router (offering <code>auto</code>)
+          </label>
+          <template v-if="create.router">
+            <LabeledSelect
+              v-model:value="create.routerModel"
+              label="Router default model"
+              sub-label="The router starts with this model; add more models and rules in Router settings. Needs 1 CPU and 2 GiB on the cluster."
+              :options="routerModels"
+            />
+            <p
+              v-if="!routerModels.length"
+              class="text-muted small"
+            >
+              No deployed model is reachable from this cluster yet.
+            </p>
+          </template>
         </div>
+        <Banner
+          v-if="create.warning"
+          color="warning"
+        >
+          {{ create.warning }}
+        </Banner>
         <div class="modal-buttons">
           <button
             class="btn role-secondary"
@@ -507,12 +563,12 @@ onMounted(() => load());
             :disabled="create.busy"
             @click="create.show = false"
           >
-            Cancel
+            {{ create.warning ? 'Close' : 'Cancel' }}
           </button>
           <button
             class="btn role-primary"
             type="button"
-            :disabled="create.busy || !nameOk || !create.form.cluster"
+            :disabled="create.busy || !nameOk || !create.form.cluster || (create.router && !create.routerModel) || !!create.warning"
             @click="submitCreate"
           >
             {{ create.busy ? 'Creating…' : 'Create' }}
@@ -524,6 +580,7 @@ onMounted(() => load());
 </template>
 
 <style scoped>
+.router-check { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 20px; }
 .sub { margin-top: 4px; max-width: 720px; }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }

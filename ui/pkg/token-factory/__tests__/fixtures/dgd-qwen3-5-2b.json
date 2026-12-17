@@ -1,0 +1,203 @@
+{
+ "apiVersion": "nvidia.com/v1beta1",
+ "kind": "DynamoGraphDeployment",
+ "metadata": {
+  "name": "qwen3-5-2b",
+  "namespace": "ns-models",
+  "labels": {
+   "app.kubernetes.io/managed-by": "Helm",
+   "objectset.rio.cattle.io/hash": "85d7282f384536e5e195579190aebeb6ec26e01e",
+   "token-factory.suse.com/engine": "dynamo"
+  },
+  "annotations": {
+   "meta.helm.sh/release-name": "tf-dynamo-qwen3-5-2b",
+   "meta.helm.sh/release-namespace": "ns-models",
+   "nvidia.com/current-worker-hash-v2": "c11420c4",
+   "nvidia.com/dynamo-operator-origin-version": "1.7.1",
+   "nvidia.com/kai-scheduler-queue": "tf-interactive",
+   "nvidia.com/workload-provider": "component",
+   "objectset.rio.cattle.io/id": "default-tf-dynamo-graph-c-vhv4c-aif-overlay"
+  }
+ },
+ "spec": {
+  "components": [
+   {
+    "name": "Frontend",
+    "podTemplate": {
+     "metadata": {
+      "labels": {
+       "token-factory.suse.com/role": "engine"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "env": [
+         {
+          "name": "DYN_ROUTER_MODE",
+          "value": "kv"
+         }
+        ],
+        "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.1",
+        "name": "main",
+        "resources": {
+         "requests": {
+          "cpu": "250m",
+          "memory": "1Gi"
+         }
+        }
+       }
+      ]
+     }
+    },
+    "replicas": 1,
+    "type": "frontend"
+   },
+   {
+    "name": "worker",
+    "podTemplate": {
+     "metadata": {
+      "labels": {
+       "kai.scheduler/queue": "tf-interactive",
+       "token-factory.suse.com/role": "engine"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "args": [
+         "--model",
+         "Qwen/Qwen3.5-2B",
+         "--served-model-name",
+         "qwen3.5-2b",
+         "--language-model-only",
+         "--gpu-memory-utilization",
+         "0.06",
+         "--max-model-len",
+         "4096",
+         "--max-num-seqs",
+         "8",
+         "--enforce-eager",
+         "--dyn-reasoning-parser",
+         "qwen3",
+         "--dyn-tool-call-parser",
+         "qwen3_coder",
+         "--kv-events-config",
+         "{\"publisher\":\"zmq\",\"topic\":\"kv-events\",\"endpoint\":\"tcp://*:20080\",\"enable_kv_cache_events\":true}"
+        ],
+        "command": [
+         "python3",
+         "-m",
+         "dynamo.vllm"
+        ],
+        "env": [
+         {
+          "name": "HF_HOME",
+          "value": "/cache/hf"
+         }
+        ],
+        "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.1",
+        "name": "main",
+        "resources": {
+         "claims": [
+          {
+           "name": "gpu"
+          }
+         ],
+         "requests": {
+          "cpu": "1",
+          "ephemeral-storage": "2Gi",
+          "memory": "6Gi"
+         }
+        },
+        "volumeMounts": [
+         {
+          "mountPath": "/cache",
+          "name": "cache"
+         },
+         {
+          "mountPath": "/dev/shm",
+          "name": "dshm"
+         }
+        ],
+        "workingDir": "/workspace/examples/backends/vllm"
+       }
+      ],
+      "resourceClaims": [
+       {
+        "name": "gpu",
+        "resourceClaimName": "gpu-shared"
+       }
+      ],
+      "schedulerName": "kai-scheduler",
+      "volumes": [
+       {
+        "name": "cache",
+        "persistentVolumeClaim": {
+         "claimName": "tf-dynamo-qwen3-5-2b-cache"
+        }
+       },
+       {
+        "emptyDir": {
+         "medium": "Memory",
+         "sizeLimit": "2Gi"
+        },
+        "name": "dshm"
+       }
+      ]
+     }
+    },
+    "replicas": 1,
+    "type": "worker"
+   }
+  ]
+ },
+ "status": {
+  "components": {
+   "Frontend": {
+    "availableReplicas": 1,
+    "componentKind": "Deployment",
+    "componentNames": [
+     "qwen3-5-2b-frontend"
+    ],
+    "gpusPerEngine": 0,
+    "gpusPerReplica": 0,
+    "readyReplicas": 1,
+    "replicas": 1,
+    "runtimeNamespace": "ns-models-qwen3-5-2b",
+    "updatedReplicas": 1
+   },
+   "worker": {
+    "availableReplicas": 1,
+    "componentKind": "Deployment",
+    "componentNames": [
+     "qwen3-5-2b-worker-a42fade7",
+     "qwen3-5-2b-worker-c11420c4"
+    ],
+    "gpusPerEngine": 1,
+    "gpusPerReplica": 1,
+    "readyReplicas": 1,
+    "replicas": 2,
+    "runtimeNamespace": "ns-models-qwen3-5-2b-c11420c4",
+    "servedModelName": "qwen3.5-2b",
+    "updatedReplicas": 1
+   }
+  },
+  "conditions": [
+   {
+    "lastTransitionTime": "2026-12-17T12:43:06Z",
+    "message": "Rolling update in progress",
+    "observedGeneration": 4,
+    "reason": "rolling_update_in_progress",
+    "status": "False",
+    "type": "Ready"
+   }
+  ],
+  "observedGeneration": 4,
+  "rollingUpdate": {
+   "phase": "InProgress",
+   "startTime": "2026-12-17T12:43:06Z"
+  },
+  "state": "pending"
+ }
+}

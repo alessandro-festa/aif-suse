@@ -433,3 +433,132 @@ describe('removing Blueprint-values offerings', () => {
     expect(() => componentValuesWithoutModel(w(), bp, 'nope')).toThrow(/not in the factory/);
   });
 });
+
+describe('endpointReachableFrom (TF-SR-035)', () => {
+  it('same cluster always; other clusters only with an external address', async() => {
+    const { endpointReachableFrom } = await import('../services/token-factory');
+    const e = (cluster: string, apiBase: string) => ({ cluster, data: { apiBase } });
+
+    expect(endpointReachableFrom(e('c-1', 'http://x.ns-models.svc.cluster.local:8000/v1'), 'c-1')).toBe(true);
+    expect(endpointReachableFrom(e('c-1', 'http://x.ns-models.svc.cluster.local:8000/v1'), 'c-2')).toBe(false);
+    expect(endpointReachableFrom(e('c-1', 'http://x.ns-models.svc:8000/v1'), 'c-2')).toBe(false);
+    expect(endpointReachableFrom(e('c-1', 'http://vllm-sr:8899/v1'), 'c-2')).toBe(false);
+    expect(endpointReachableFrom(e('c-1', 'http://169.254.100.1:31434/v1'), 'c-2')).toBe(true);
+    expect(endpointReachableFrom(e('c-1', 'https://models.example.com/v1'), 'c-2')).toBe(true);
+    expect(endpointReachableFrom(e('c-1', ''), 'c-2')).toBe(false);
+  });
+});
+
+describe('createFactory', () => {
+  it('starts with no offerings (empty model_list) and tf-factory 0.2.0 by default', async() => {
+    const { createFactory, TF_FACTORY_VERSION } = await import('../services/token-factory');
+    const posts: any[] = [];
+    const store = {
+      dispatch: vi.fn(async(_a: string, p: any) => {
+        if (p.method === 'POST') {
+          posts.push(p);
+
+          return p.url.includes('aiworkloads') ? null : {};
+        }
+        if (p.url.includes('/nodes')) return { items: [{ status: { addresses: [{ type: 'InternalIP', address: '10.0.0.5' }] } }] };
+
+        return { items: [], data: [] };
+      })
+    };
+
+    await createFactory(store, { name: 'new', displayName: 'New', cluster: 'c-1', version: TF_FACTORY_VERSION });
+    const w = posts.find(p => p.url.includes('aiworkloads')).data;
+
+    expect(TF_FACTORY_VERSION).toBe('0.2.0');
+    expect(w.spec.source.blueprint.version).toBe('0.2.0');
+    expect(w.spec.componentValues[0].values.proxy_config).toEqual({ model_list: [] });
+    expect(w.spec.componentValues[0].values.ingress.hosts[0].host).toBe('new.10.0.0.5.sslip.io');
+  });
+});
+
+describe('deleteFactory (cascade)', () => {
+  const nf = () => Object.assign(new Error('nf'), { _status: 404 });
+  const f = { name: 'shop', namespace: 'tf-shop', cluster: 'c-1' };
+
+  function fakeStore() {
+    const state = { workloads: ['shop', 'tf-router-shop'], ns: { 'c-1': true, local: true } as Record<string, boolean>, polls: 0 };
+    const calls: string[] = [];
+    const store = {
+      dispatch: vi.fn(async(_a: string, p: any) => {
+        const m = p.method || 'GET';
+
+        calls.push(`${ m } ${ p.url }`);
+        if (p.url.includes('/aiworkloads')) {
+          if (m === 'DELETE') return {};
+          // the finalizer takes one poll to remove everything
+          if (calls.filter(c => c.startsWith('DELETE') && c.includes('aiworkloads')).length === 2 && state.polls++ > 0) state.workloads = [];
+
+          return { items: state.workloads.map(n => ({ metadata: { name: n } })) };
+        }
+        const c = p.url.includes('/clusters/local/') ? 'local' : 'c-1';
+
+        if (m === 'DELETE') {
+          if (!state.ns[c]) throw nf();
+          state.ns[c] = false;
+
+          return {};
+        }
+        if (!state.ns[c]) throw nf();
+
+        return {};
+      })
+    };
+
+    return { store, calls, state };
+  }
+
+  it('deletes modules, then the gateway, waits, then both namespaces', async() => {
+    const { deleteFactory } = await import('../services/token-factory');
+    const { store, calls, state } = fakeStore();
+    const seen: any[] = [];
+
+    await deleteFactory(store, f, s => seen.push(s), { pollMs: 1, timeoutMs: 1000 });
+    const deletes = calls.filter(c => c.startsWith('DELETE'));
+
+    expect(deletes[0]).toContain('aiworkloads/tf-router-shop');
+    expect(deletes[1]).toContain('aiworkloads/shop');
+    expect(deletes[2]).toBe('DELETE /k8s/clusters/c-1/api/v1/namespaces/tf-shop');
+    expect(deletes[3]).toBe('DELETE /k8s/clusters/local/api/v1/namespaces/tf-shop');
+    expect(state.ns).toEqual({ 'c-1': false, local: false });
+    expect(seen[seen.length - 1].map((s: any) => s.state)).toEqual(['done', 'done', 'done', 'done']);
+  });
+
+  it('can be run again after a partial delete', async() => {
+    const { deleteFactory } = await import('../services/token-factory');
+    const { store, state } = fakeStore();
+
+    state.workloads = [];
+    state.ns['c-1'] = false;
+    let last: any[] = [];
+
+    await deleteFactory(store, f, (s) => {
+      last = s;
+    }, { pollMs: 1, timeoutMs: 1000 });
+    expect(last.map(s => s.detail)).toEqual(['none left', undefined, 'already gone', undefined]);
+  });
+
+  it('refuses namespaces that are not the factory\'s', async() => {
+    const { deleteFactory } = await import('../services/token-factory');
+    const store = { dispatch: vi.fn() };
+
+    await expect(deleteFactory(store, { name: 'shop', namespace: 'ns-models', cluster: 'c-1' })).rejects.toThrow(/Refusing/);
+    await expect(deleteFactory(store, { name: 'shop', namespace: 'tf-other', cluster: 'c-1' })).rejects.toThrow(/Refusing/);
+    expect(store.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('reports a stuck uninstall', async() => {
+    const { deleteFactory } = await import('../services/token-factory');
+    const store = { dispatch: vi.fn(async(_a: string, p: any) => (p.method === 'DELETE' ? {} : { items: [{ metadata: { name: 'shop' } }] })) };
+    let last: any[] = [];
+
+    await expect(deleteFactory(store, f, (s) => {
+      last = s;
+    }, { pollMs: 1, timeoutMs: 5 })).rejects.toThrow(/too long/);
+    expect(last[1].state).toBe('error');
+  });
+});

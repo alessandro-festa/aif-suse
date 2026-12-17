@@ -13,11 +13,13 @@ import StackedBars from '../components/StackedBars.vue';
 import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
 import RouterSettings from '../components/RouterSettings.vue';
-import { isRouterOffering as routerOffering } from '../services/router';
+import DynamoSettings from '../components/DynamoSettings.vue';
+import { dgdRefFromEntry } from '../services/dynamo';
+import { isRouterOffering as routerOffering, hasRouter as routerDeployed, installRouter } from '../services/router';
 import {
   TENANT_NAME_RE, TIER_NAME_RE, listFactories, loadFactoryData, createTenant, rotateAccessCode, setTenantBlocked,
   deleteTenant, revokeKey, setTenantOfferings, unpublishOffering, removeBlueprintOffering, loadTiers, saveTiers, sortTiers, changeTenantTier,
-  listPlatformCatalog, catalogEntryFor, loadLiveMinutes, loadRouterUsage, modelsOf, ROUTER_MODEL_GROUP, ROUTER_MAX_PAGES,
+  listPlatformCatalog, catalogEntryFor, publishOffering, endpointReachableFrom, deleteFactory, deleteSteps, type DeleteStep, loadLiveMinutes, loadRouterUsage, modelsOf, ROUTER_MODEL_GROUP, ROUTER_MAX_PAGES,
   type ModelPoint, type RouterUsage, type Totals, type Factory, type FactoryData, type TenantRow, type ApiKey, type Slice, type Offering, type Rate, type Tier, type CatalogEntry,
 } from '../services/token-factory';
 import {
@@ -108,11 +110,128 @@ const isRouterOffering = (o: Offering) => routerOffering(o, catalogEntryFor(o, c
 /** Offering whose Router settings drawer is open. */
 const routerFor = ref<string | null>(null);
 const routerOfferingOpen = computed(() => (routerFor.value ? data.value?.offerings.find(o => o.id === routerFor.value) || null : null));
+/** The NVIDIA Dynamo model behind an offering (Engine settings), null for other engines. */
+const dynamoRef = (o: Offering) => dgdRefFromEntry(catalogEntryFor(o, catalogEntries.value));
+const engineFor = ref<{ cluster: string; namespace: string; name: string } | null>(null);
+
+// ---------- delete the factory (cascade) ----------
+const del = reactive<{ show: boolean; confirm: string; running: boolean; finished: boolean; error: string; steps: DeleteStep[] }>({
+  show: false, confirm: '', running: false, finished: false, error: '', steps: [],
+});
+
+function openDelete() {
+  const f = factory.value;
+
+  if (!f) return;
+  Object.assign(del, {
+    show: true, confirm: '', running: false, finished: false, error: '', steps: deleteSteps(f),
+  });
+}
+
+async function runDelete() {
+  const f = factory.value;
+
+  if (!f || del.confirm !== f.name) return;
+  del.running = true;
+  del.error = '';
+  try {
+    await deleteFactory(store, f, (s) => {
+      del.steps = s;
+    });
+    del.finished = true;
+  } catch (e: any) {
+    del.error = errMsg(e, 'The factory could not be deleted completely');
+  } finally {
+    del.running = false;
+  }
+}
+
+function closeDelete() {
+  if (del.running) return;
+  del.show = false;
+  if (del.finished) vm.$router.push({ name: routeName(PAGES.OVERVIEW), params: { cluster: BLANK_CLUSTER } });
+}
+
+// ---------- semantic router of this factory (TF-SR-030) ----------
+/** 'offered': `auto` is an offering; 'installed': router deployed, `auto` not published yet; 'none': no router. */
+const routerInstalled = ref<boolean | null>(null);
+const routerState = computed<'offered' | 'installed' | 'none' | null>(() => {
+  if (data.value?.offerings.some(o => isRouterOffering(o))) return 'offered';
+  if (routerInstalled.value === null) return null;
+
+  return routerInstalled.value ? 'installed' : 'none';
+});
+/** The router's own catalog entry (tf-catalog-auto in the factory namespace), registered once the router is deployed. */
+const routerEntry = computed(() => {
+  const f = factory.value;
+
+  return f ? catalogEntries.value.find(e => e.data.engine === 'vllm-sr' && e.namespace === f.namespace && e.cluster === f.cluster) || null : null;
+});
+const routerStarterModels = computed(() => {
+  const f = factory.value;
+
+  return f ? catalogEntries.value.filter(e => e.data.engine !== 'vllm-sr' && endpointReachableFrom(e, f.cluster)) : [];
+});
+const addRouter = reactive({
+  show: false, busy: false, error: '', model: '', publish: false, input: '0.50', output: '1.50',
+});
+
+async function checkRouter() {
+  const f = factory.value;
+
+  if (!f) return;
+  routerInstalled.value = await routerDeployed(store, f).catch(() => null);
+}
+
+function openAddRouter(publish: boolean) {
+  Object.assign(addRouter, {
+    show: true, busy: false, error: '', publish, model: routerStarterModels.value[0] ? entryKey(routerStarterModels.value[0]) : '',
+  });
+}
+const entryKey = (e: CatalogEntry) => `${ e.cluster }/${ e.namespace }/${ e.name }`;
+
+async function submitAddRouter() {
+  const f = factory.value;
+
+  if (!f) return;
+  addRouter.busy = true;
+  addRouter.error = '';
+  try {
+    if (addRouter.publish) {
+      const e = routerEntry.value;
+
+      if (!e) throw new Error('The router has not registered its catalog entry yet; wait until it is running');
+      await publishOffering(store, f, {
+        id:          'auto',
+        displayName: e.data.displayName || 'Auto (vLLM-SR semantic router)',
+        engine:      'vllm-sr',
+        apiBase:     e.data.apiBase,
+        servedModel: e.data.servedModel || 'auto',
+        inputPerM:   Number(addRouter.input),
+        outputPerM:  Number(addRouter.output),
+        catalogRef:  e.data.name || e.name,
+      });
+      await load();
+    } else {
+      const e = routerStarterModels.value.find(x => entryKey(x) === addRouter.model);
+
+      if (!e) throw new Error('Choose the router\'s default model');
+      await installRouter(store, f, e);
+      routerInstalled.value = true;
+    }
+    addRouter.show = false;
+  } catch (e: any) {
+    addRouter.error = errMsg(e, addRouter.publish ? 'Cannot publish auto' : 'Cannot install the router');
+  } finally {
+    addRouter.busy = false;
+  }
+}
 
 watch(days, () => load());
 onMounted(async() => {
   await load(true);
   loadVendorInfo();
+  checkRouter();
 });
 
 // ---------- usage by model: live minutes and the semantic router ----------
@@ -509,6 +628,14 @@ function back() {
             @click="load()"
           >
             {{ refreshing ? 'Refreshing…' : 'Refresh' }}
+          </button>
+          <button
+            class="btn role-secondary danger"
+            type="button"
+            :disabled="!factory"
+            @click="openDelete"
+          >
+            Delete factory
           </button>
           <button
             class="btn role-primary"
@@ -1401,6 +1528,32 @@ function back() {
 
         <!-- Offerings -->
         <section v-if="tab === 'models'">
+          <div
+            v-if="routerState === 'none' || routerState === 'installed'"
+            class="router-callout"
+          >
+            <template v-if="routerState === 'none'">
+              <span><b>No semantic router.</b> Add vLLM-SR to offer <code>auto</code>, which picks a model per request (it can route to models on other clusters).</span>
+              <button
+                class="btn btn-sm role-secondary"
+                type="button"
+                @click="openAddRouter(false)"
+              >
+                Add semantic router
+              </button>
+            </template>
+            <template v-else>
+              <span><b>Router installed.</b> <template v-if="routerEntry">Publish <code>auto</code> to make it callable by tenants.</template><template v-else>Starting; it registers <code>auto</code> in the catalog when it is running (first start downloads its classifier models).</template></span>
+              <button
+                class="btn btn-sm role-primary"
+                type="button"
+                :disabled="!routerEntry"
+                @click="openAddRouter(true)"
+              >
+                Publish auto
+              </button>
+            </template>
+          </div>
           <table class="sortable-table tf-table">
             <thead>
               <tr>
@@ -1446,6 +1599,14 @@ function back() {
                     @click="routerFor = o.id"
                   >
                     Router settings
+                  </button>
+                  <button
+                    v-if="dynamoRef(o)"
+                    class="btn btn-sm role-secondary"
+                    type="button"
+                    @click="engineFor = dynamoRef(o)"
+                  >
+                    Engine settings
                   </button>
                   <button
                     v-if="o.dbModel"
@@ -1751,6 +1912,162 @@ function back() {
       />
     </transition>
 
+    <!-- Delete factory (cascade) -->
+    <AppModal
+      v-if="del.show && factory"
+      :width="640"
+      @close="closeDelete"
+    >
+      <div class="modal-body">
+        <h3>Delete {{ factory.displayName }}</h3>
+        <template v-if="!del.running && !del.finished && !del.error">
+          <Banner color="error">
+            This permanently deletes the factory and everything in it: its gateway, database (tenants, access codes, API
+            keys, published offerings, usage and spend history), router and configuration. Tenants' keys stop working at once.
+            It cannot be undone.
+          </Banner>
+          <p class="text-muted">
+            Shared engines and models (<code>ns-models</code>) and other factories are not touched.
+          </p>
+        </template>
+        <ol class="del-steps">
+          <li
+            v-for="s in del.steps"
+            :key="s.id"
+            :class="s.state"
+          >
+            <i :class="{ pending: 'icon icon-dot-open', running: 'icon icon-spinner icon-spin', done: 'icon icon-checkmark', skipped: 'icon icon-minus', error: 'icon icon-error' }[s.state]" />
+            <span>{{ s.label }}<span
+              v-if="s.detail"
+              class="text-muted small"
+            > · {{ s.detail }}</span></span>
+          </li>
+        </ol>
+        <Banner
+          v-if="del.error"
+          color="error"
+        >
+          {{ del.error }} Run Delete again to continue from where it stopped.
+        </Banner>
+        <Banner
+          v-if="del.finished"
+          color="success"
+        >
+          {{ factory.displayName }} is deleted. The tenant portal drops it within a minute.
+        </Banner>
+        <LabeledInput
+          v-if="!del.running && !del.finished"
+          v-model:value="del.confirm"
+          :label="`Type ${ factory.name } to confirm`"
+        />
+        <div class="modal-buttons">
+          <button
+            class="btn role-secondary"
+            type="button"
+            :disabled="del.running"
+            @click="closeDelete"
+          >
+            {{ del.finished ? 'Back to factories' : 'Cancel' }}
+          </button>
+          <button
+            v-if="!del.finished"
+            class="btn bg-error"
+            type="button"
+            :disabled="del.running || del.confirm !== factory.name"
+            @click="runDelete"
+          >
+            {{ del.running ? 'Deleting…' : del.error ? 'Delete again' : 'Delete factory' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
+    <!-- Add semantic router / publish auto -->
+    <AppModal
+      v-if="addRouter.show"
+      :width="560"
+      @close="addRouter.show = false"
+    >
+      <div class="modal-body">
+        <h3>{{ addRouter.publish ? 'Publish auto' : 'Add semantic router' }}</h3>
+        <Banner
+          v-if="addRouter.error"
+          color="error"
+        >
+          {{ addRouter.error }}
+        </Banner>
+        <template v-if="addRouter.publish">
+          <p class="text-muted">
+            One blended price for every request to <code>auto</code>, whatever model the router picks.
+          </p>
+          <div class="price-row">
+            <LabeledInput
+              v-model:value="addRouter.input"
+              label="Input / 1M tokens"
+            />
+            <LabeledInput
+              v-model:value="addRouter.output"
+              label="Output / 1M tokens"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <p class="text-muted">
+            Deploys the <code>tf-router</code> Blueprint (vLLM-SR, CPU only: 1 CPU, 2 GiB) into {{ factory?.namespace }} with a starter configuration.
+            Add models and rules in Router settings once <code>auto</code> is published.
+          </p>
+          <label class="field-label">Default model</label>
+          <select
+            v-model="addRouter.model"
+            class="router-model"
+          >
+            <option
+              v-for="e in routerStarterModels"
+              :key="entryKey(e)"
+              :value="entryKey(e)"
+            >
+              {{ e.data.displayName || e.data.name }} · on {{ clusterName(e.cluster) }}
+            </option>
+          </select>
+          <p
+            v-if="!routerStarterModels.length"
+            class="text-muted small"
+          >
+            No deployed model is reachable from this factory's cluster.
+          </p>
+        </template>
+        <div class="modal-buttons">
+          <button
+            class="btn role-secondary"
+            type="button"
+            @click="addRouter.show = false"
+          >
+            Cancel
+          </button>
+          <button
+            class="btn role-primary"
+            type="button"
+            :disabled="addRouter.busy || (!addRouter.publish && !addRouter.model)"
+            @click="submitAddRouter"
+          >
+            {{ addRouter.busy ? 'Working…' : addRouter.publish ? 'Publish' : 'Add router' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
+    <!-- Engine settings (NVIDIA Dynamo offerings) -->
+    <transition name="tf-drawer">
+      <DynamoSettings
+        v-if="engineFor"
+        :cluster="engineFor.cluster"
+        :namespace="engineFor.namespace"
+        :name="engineFor.name"
+        @close="engineFor = null"
+        @applied="loadVendorInfo()"
+      />
+    </transition>
+
     <!-- Create / edit tier -->
     <AppModal
       v-if="tierEdit.show"
@@ -1976,6 +2293,15 @@ tr.selected > td { background: var(--body-bg); }
 .tenant-split { display: flex; gap: 2px; height: 6px; margin-top: 4px; max-width: 200px; }
 .tenant-split i { display: block; min-width: 2px; border-radius: 2px; }
 .modal-body { padding: 20px 24px; }
+.del-steps { list-style: none; padding: 0; margin: 14px 0; display: flex; flex-direction: column; gap: 8px; }
+.del-steps li { display: flex; gap: 10px; align-items: baseline; }
+.del-steps li.pending { color: var(--muted); }
+.del-steps li.done i { color: var(--success); }
+.del-steps li.error i, .del-steps li.error { color: var(--error); }
+.router-callout { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 4px; }
+.price-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-label { display: block; font-weight: 600; margin-bottom: 6px; }
+.router-model { width: 100%; }
 .modal-body h3 { margin-bottom: 12px; }
 .form { display: flex; flex-direction: column; gap: 26px; margin: 10px 0 6px; }
 .phase { font-size: 13px; }

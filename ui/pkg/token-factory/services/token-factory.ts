@@ -18,6 +18,8 @@ import { entryVendor, entryTitle, VENDOR_LABEL } from './packs';
 interface Dispatchable { dispatch(action: string, payload?: any): Promise<any>; }
 
 export const TF_FACTORY_BLUEPRINT = 'tf-factory';
+/** tf-factory version for new factories (0.2.0: routed-model metering hook for the semantic router). */
+export const TF_FACTORY_VERSION = '0.2.0';
 export const TF_CATALOG_LABEL = 'token-factory.suse.com/catalog';
 const LITELLM_SERVICE = 'http:litellm:4000';
 const CREDENTIALS_SECRET = 'tf-credentials';
@@ -973,7 +975,7 @@ export async function unpublishOffering(store: Dispatchable, f: Factory, o: Offe
   await litellm(store, f, '/model/delete', { method: 'POST', body: { id: o.modelId } });
 }
 
-const AIF_API = '/k8s/clusters/local/apis/ai-factory.suse.com/v1alpha1';
+export const AIF_API = '/k8s/clusters/local/apis/ai-factory.suse.com/v1alpha1';
 
 /** The litellm `model_list` the factory runs now: its own override, else the Blueprint default. */
 export function effectiveModelList(w: AIWorkload, blueprint: any): any[] {
@@ -1467,10 +1469,15 @@ export async function createFactory(store: Dispatchable, nf: NewFactory): Promis
   const nodes = await store.dispatch('rancher/request', { url: `${ base }/api/v1/nodes`, timeout: REQUEST_TIMEOUT });
   const ip = (nodes?.items?.[0]?.status?.addresses || []).find((a: any) => a.type === 'InternalIP' && /^[0-9.]+$/.test(a.address))?.address;
   const host = ip ? `${ nf.name }.${ ip }.sslip.io` : '';
-  const componentValues = host ? [{
+  // A new factory offers nothing until models are published from the Catalog: the Blueprint's default model_list
+  // (the lab NIM pool) is overridden with an empty list. Published models live in LiteLLM's database.
+  const componentValues = [{
     componentName: 'litellm',
-    values:        { ingress: { enabled: true, className: 'traefik', hosts: [{ host, paths: [{ path: '/', pathType: 'Prefix' }] }] } },
-  }] : [];
+    values:        {
+      proxy_config: { model_list: [] },
+      ...(host ? { ingress: { enabled: true, className: 'traefik', hosts: [{ host, paths: [{ path: '/', pathType: 'Prefix' }] }] } } : {}),
+    },
+  }];
 
   const w = await store.dispatch('rancher/request', {
     url:     `/v1/aif-operator/api/v1/namespaces/${ ns }/aiworkloads`,
@@ -1494,4 +1501,150 @@ export async function createFactory(store: Dispatchable, nf: NewFactory): Promis
     metadata: { name: nf.name, namespace: ns },
     spec:     { displayName: nf.displayName, targetNamespace: ns, targetClusters: [nf.cluster], source: { sourceType: 'Blueprint', blueprint: { name: TF_FACTORY_BLUEPRINT, version: nf.version } }, componentValues },
   } as any);
+}
+
+/**
+ * Can a factory on `cluster` call this catalog entry's endpoint? Yes on the entry's own cluster; from another cluster
+ * only when apiBase is an external address (IP or a DNS name outside the cluster), not a Service name (*.svc,
+ * *.cluster.local or a bare name). Used to warn on Publish and when installing a router (TF-SR-035).
+ */
+export function endpointReachableFrom(e: Pick<CatalogEntry, 'cluster' | 'data'>, cluster: string): boolean {
+  if (!cluster || e.cluster === cluster) return true;
+  let host = '';
+
+  try {
+    host = new URL(e.data.apiBase || '').hostname;
+  } catch {
+    return false;
+  }
+
+  return !!host && host.includes('.') && !/\.svc(\.|$)/.test(host) && !host.endsWith('.local');
+}
+
+// ---------- delete a factory (cascade) ----------
+
+export type DeleteStepState = 'pending' | 'running' | 'done' | 'skipped' | 'error';
+export interface DeleteStep { id: string; label: string; state: DeleteStepState; detail?: string }
+
+export function deleteSteps(f: Pick<Factory, 'namespace' | 'cluster'>): DeleteStep[] {
+  return [
+    { id: 'workloads', label: `Delete the factory's AIWorkloads (gateway, router, other modules) in ${ f.namespace }`, state: 'pending' },
+    { id: 'uninstall', label: 'Wait for Fleet to uninstall them (LiteLLM, PostgreSQL, policies, router)', state: 'pending' },
+    { id: 'namespace', label: `Delete namespace ${ f.namespace } on the factory's cluster (database and router volumes, credentials, tiers, router config)`, state: 'pending' },
+    { id: 'mgmt', label: `Delete namespace ${ f.namespace } on the management cluster`, state: 'pending' },
+  ];
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/**
+ * Deletes a factory and everything it owns, in order: its AIWorkloads (the SAIF operator's cleanup finalizer removes
+ * their Fleet bundles, which uninstall the Helm releases), then the factory namespace on its cluster (what Helm
+ * leaves: PVCs, Secret tf-credentials, ConfigMaps tf-tiers and tf-router-config, UI-registered catalog entries), then
+ * the namespace that held the AIWorkloads on the management cluster. Tenants, keys, offerings and spend logs live in
+ * the factory's PostgreSQL and go with it. Engines and models (ns-models) are shared and untouched.
+ * `onStep` is called on every change; `opts.pollMs` / `opts.timeoutMs` for tests.
+ */
+export async function deleteFactory(
+  store: Dispatchable, f: Pick<Factory, 'name' | 'namespace' | 'cluster'>, onStep: (s: DeleteStep[]) => void = () => {},
+  opts: { pollMs?: number; timeoutMs?: number } = {},
+): Promise<void> {
+  if (!/^tf-[a-z0-9-]+$/.test(f.namespace) || f.namespace !== `tf-${ f.name }`) throw new Error(`Refusing to delete ${ f.namespace }: not a factory namespace`);
+  const pollMs = opts.pollMs ?? 5000;
+  const timeoutMs = opts.timeoutMs ?? 6 * 60 * 1000;
+  const steps = deleteSteps(f);
+  const set = (id: string, state: DeleteStepState, detail?: string) => {
+    const s = steps.find(x => x.id === id)!;
+
+    Object.assign(s, { state, detail });
+    onStep(steps.map(x => ({ ...x })));
+  };
+  const req = (url: string, method = 'GET') => store.dispatch('rancher/request', { url, method, timeout: REQUEST_TIMEOUT });
+  const gone = (e: any) => (e?._status || e?.status) === 404;
+  const wlUrl = `${ AIF_API }/namespaces/${ f.namespace }/aiworkloads`;
+  const list = async(): Promise<string[]> => {
+    try {
+      return ((await req(wlUrl))?.items || []).map((w: any) => String(w?.metadata?.name));
+    } catch (e: any) {
+      if (gone(e)) return [];
+      throw e;
+    }
+  };
+  const until = async(id: string, check: () => Promise<boolean>, what: string) => {
+    const end = Date.now() + timeoutMs;
+
+    while (!(await check())) {
+      if (Date.now() > end) {
+        set(id, 'error', `${ what } did not finish within ${ Math.round(timeoutMs / 60000) } minutes. Check it in Rancher and run Delete again.`);
+        throw new Error(`${ what } is taking too long`);
+      }
+      await sleep(pollMs);
+    }
+  };
+  const step = async(id: string, fn: () => Promise<string | void>) => {
+    set(id, 'running');
+    try {
+      const detail = await fn();
+
+      if (steps.find(x => x.id === id)!.state === 'running') set(id, 'done', detail || undefined);
+    } catch (e: any) {
+      if (steps.find(x => x.id === id)!.state !== 'error') set(id, 'error', e?.message || String(e));
+      throw e;
+    }
+  };
+
+  // 1. AIWorkloads: modules first (router…), the factory gateway last
+  await step('workloads', async() => {
+    const names = await list();
+
+    if (!names.length) return 'none left';
+    const ordered = [...names.filter(n => n !== f.name), ...names.filter(n => n === f.name)];
+
+    for (const n of ordered) {
+      await req(`${ wlUrl }/${ n }`, 'DELETE').catch((e: any) => {
+        if (!gone(e)) throw e;
+      });
+    }
+
+    return ordered.join(', ');
+  });
+  // 2. the operator's finalizer removes the Fleet bundles (Helm uninstall on the cluster)
+  await step('uninstall', () => until('uninstall', async() => !(await list()).length, 'Uninstalling the AIWorkloads'));
+  // 3. the factory namespace on its cluster
+  const nsUrl = (c: string) => `${ k8sBase(c) }/api/v1/namespaces/${ f.namespace }`;
+  const nsGone = (c: string) => async() => {
+    try {
+      await req(nsUrl(c));
+
+      return false;
+    } catch (e: any) {
+      if (gone(e)) return true;
+      throw e;
+    }
+  };
+
+  await step('namespace', async() => {
+    try {
+      await req(nsUrl(f.cluster), 'DELETE');
+    } catch (e: any) {
+      if (gone(e)) return 'already gone';
+      throw e;
+    }
+    await until('namespace', nsGone(f.cluster), `Deleting namespace ${ f.namespace }`);
+  });
+  // 4. the management-cluster namespace that held the AIWorkloads (same namespace when the factory runs on local)
+  if (f.cluster === 'local') {
+    set('mgmt', 'skipped', 'the factory runs on the management cluster (done in the previous step)');
+
+    return;
+  }
+  await step('mgmt', async() => {
+    try {
+      await req(nsUrl('local'), 'DELETE');
+    } catch (e: any) {
+      if (gone(e)) return 'already gone';
+      throw e;
+    }
+    await until('mgmt', nsGone('local'), `Deleting namespace ${ f.namespace } on the management cluster`);
+  });
 }

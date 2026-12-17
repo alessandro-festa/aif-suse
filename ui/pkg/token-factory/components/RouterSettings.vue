@@ -11,7 +11,7 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
 import { clusterName as displayClusterName, loadClusterNames } from '../services/clusters';
-import type { CatalogEntry, Factory, Offering } from '../services/token-factory';
+import { endpointReachableFrom, type CatalogEntry, type Factory, type Offering } from '../services/token-factory';
 import { vendorBadge, type PackState } from '../services/packs';
 import type { NgcModel } from '../services/ngc';
 import type { AimModel } from '../services/aim';
@@ -167,7 +167,8 @@ const pickGroups = computed<PickGroup[]>(() => {
   const hit = (...s: string[]) => !q || s.some(x => (x || '').toLowerCase().includes(q));
   const vendors = pickerVendors.value;
   const groups: PickGroup[] = [];
-  const registered = props.entries.filter(e => e.data.engine !== 'vllm-sr' && e.data.apiBase && e.data.servedModel);
+  // models on other clusters only when their endpoint is reachable from the factory's cluster (not a Service address)
+  const registered = props.entries.filter(e => e.data.engine !== 'vllm-sr' && e.data.apiBase && e.data.servedModel && endpointReachableFrom(e, props.factory.cluster));
 
   for (const v of [...vendors, 'neutral']) {
     const sections: PickSection[] = [];
