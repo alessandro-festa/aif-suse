@@ -480,3 +480,62 @@ describe('router install (TF-SR-030)', () => {
     expect(await hasRouter({ dispatch: vi.fn(async(_a: string, p: any) => { if (p.url.includes('aiworkloads')) throw nf; return {}; }) }, f)).toBe(true);
   });
 });
+
+describe('chat_template_kwargs reasoning can be switched off (vLLM-SR validator)', () => {
+  it('adds modes so use_reasoning=false is valid (default route, rules)', async() => {
+    const { wireReasoning, generateConfigYaml: gen } = await import('../services/router');
+
+    expect(wireReasoning({ type: 'chat_template_kwargs', parameter: 'enable_thinking' })).toEqual({
+      type: 'chat_template_kwargs', parameter: 'enable_thinking', modes: ['enabled', 'disabled'], default_mode: 'enabled',
+    });
+    expect(wireReasoning({ family: 'qwen3' })).toEqual({ family: 'qwen3' });
+    const keep = { type: 'chat_template_kwargs', parameter: 'enable_thinking', disabled: 'false' };
+
+    expect(wireReasoning(keep)).toBe(keep);
+    const cfg: RouterConfig = {
+      version: 1, defaultModel: 'nemotron-3.5-lightning', rules: [], keywords: [], pii: { enabled: true },
+      models: [{
+        name: 'nemotron-3.5-lightning', displayName: 'N', providerModelId: 'nvidia/nemotron-3.5-lightning', vendor: 'nvidia', accelerator: 'nvidia-gb10', source: 'registered',
+        reasoning: { type: 'chat_template_kwargs', parameter: 'enable_thinking' }, backends: [{ name: 'nim', endpoint: 'n:8000', weight: 100 }],
+      }],
+    };
+    const y: any = yamlLoad(gen(cfg, ''));
+
+    expect(y.providers.models[0].reasoning.modes).toEqual(['enabled', 'disabled']);
+    expect(y.recipes[0].decisions.find((d: any) => d.name === 'default-route').modelRefs[0].use_reasoning).toBe(false);
+  });
+});
+
+describe('router health', () => {
+  it('reads the fatal reason of a crash-looping router', async() => {
+    const { routerHealth, fatalFromLog } = await import('../services/router');
+    const log = 'banner\n{"level":"fatal","ts":"x","msg":"runtime_config_load_failed","error":"use_reasoning=false is not supported"}\n';
+
+    expect(fatalFromLog(log)).toBe('runtime_config_load_failed: use_reasoning=false is not supported');
+    const store = {
+      dispatch: vi.fn(async(_a: string, p: any) => (p.url.includes('/log?') ? log : {
+        items: [{ metadata: { name: 'vllm-sr-1' }, status: { containerStatuses: [{ ready: false, restartCount: 9, state: { waiting: { reason: 'CrashLoopBackOff' } } }] } }]
+      }))
+    };
+    const h = await routerHealth(store, { cluster: 'c-1', namespace: 'tf-x' });
+
+    expect(h).toEqual({ state: 'failing', message: 'runtime_config_load_failed: use_reasoning=false is not supported' });
+    expect(await routerHealth({ dispatch: vi.fn(async() => ({ items: [{ metadata: { name: 'a' }, status: { containerStatuses: [{ ready: true }] } }] })) }, { cluster: 'c-1', namespace: 'tf-x' })).toEqual({ state: 'running', message: '' });
+    expect((await routerHealth({ dispatch: vi.fn(async() => ({ items: [] })) }, { cluster: 'c-1', namespace: 'tf-x' })).state).toBe('missing');
+  });
+
+  it('flags models with no ready endpoints on the factory cluster', async() => {
+    const { unavailableModels } = await import('../services/router');
+    const cfg: RouterConfig = {
+      version: 1, defaultModel: 'a', rules: [], keywords: [], pii: { enabled: false },
+      models: [
+        { name: 'a', displayName: 'a', providerModelId: 'a', vendor: 'nvidia', accelerator: '', source: 'registered', reasoning: null, backends: [{ name: 'b', endpoint: 'nim-a.ns-models.svc.cluster.local:8000', weight: 100 }] },
+        { name: 'b', displayName: 'b', providerModelId: 'b', vendor: 'nvidia', accelerator: '', source: 'registered', reasoning: null, backends: [{ name: 'b', endpoint: 'nim-b.ns-models.svc.cluster.local:8000', weight: 100 }] },
+        { name: 'edge', displayName: 'e', providerModelId: 'e', vendor: 'neutral', accelerator: 'cpu', source: 'registered', cluster: 'c-2', reasoning: null, backends: [{ name: 'o', endpoint: '169.254.100.1:31434', weight: 100 }] },
+      ],
+    };
+    const store = { dispatch: vi.fn(async(_a: string, p: any) => (p.url.endsWith('/nim-a') ? { subsets: [] } : { subsets: [{ addresses: [{ ip: '1' }] }] })) };
+
+    expect(Object.keys(await unavailableModels(store, cfg, 'c-1'))).toEqual(['a']);
+  });
+});

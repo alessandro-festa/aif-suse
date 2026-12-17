@@ -4,7 +4,7 @@
 // NGC / AIM catalogs, backend weights, rules, keyword sets, PII; the blended price of `auto`; a test prompt
 // through the gateway; and a hardware check on Apply against the GPUs detected on the factory's cluster.
 import {
-  computed, getCurrentInstance, onMounted, reactive, ref
+  computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref
 } from 'vue';
 import { Banner } from '@components/Banner';
 import { LabeledInput } from '@components/Form/LabeledInput';
@@ -17,7 +17,8 @@ import type { NgcModel } from '../services/ngc';
 import type { AimModel } from '../services/aim';
 import {
   DOMAINS, PII_SIGNAL, loadRouter, saveRouter, validate, detectHardware, hardwareMismatchesByCluster, modelClusters, withoutModels, renumber,
-  modelFromEntry, modelFromNgc, modelFromAim, uniqueName, reasoningKind, reasoningFor, saveRouterPrice, testPrompt,
+  modelFromEntry, modelFromNgc, modelFromAim, uniqueName, reasoningKind, reasoningFor, saveRouterPrice, testPrompt, routerHealth, unavailableModels,
+  type RouterHealth,
   type RouterConfig, type RouterModel, type RouterRule, type LoadedRouter, type Mismatch, type ReasoningKind, type PromptResult,
 } from '../services/router';
 import { fmtPrice } from '../utils/format';
@@ -53,10 +54,38 @@ function errMsg(e: any, fallback: string): string {
   return (typeof d === 'string' && d) || d?.message || fallback;
 }
 
+// ---------- router and model health ----------
+const health = ref<RouterHealth | null>(null);
+const unavailable = ref<Record<string, string>>({});
+const savedAt = ref<Date | null>(null);
+let healthTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function checkHealth() {
+  const [h, u] = await Promise.all([
+    routerHealth(store, props.factory).catch(() => null),
+    model.value ? unavailableModels(store, model.value, props.factory.cluster).catch(() => ({})) : Promise.resolve({}),
+  ]);
+
+  health.value = h;
+  unavailable.value = u;
+}
+
+/** After Apply: re-check every 10 s for 2 minutes, so the drawer shows whether the router took the new config. */
+function watchHealth(rounds = 12) {
+  if (healthTimer) clearTimeout(healthTimer);
+  checkHealth().finally(() => {
+    if (rounds > 1) healthTimer = setTimeout(() => watchHealth(rounds - 1), 10000);
+  });
+}
+onBeforeUnmount(() => { if (healthTimer) clearTimeout(healthTimer); });
+const unavailableDefault = computed(() => (model.value?.defaultModel ? unavailable.value[model.value.defaultModel] : ''));
+const hhmm = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 onMounted(async() => {
   try {
     loaded.value = await loadRouter(store, props.factory, props.entries);
     model.value = JSON.parse(JSON.stringify(loaded.value.config));
+    checkHealth();
   } catch (e: any) {
     error.value = errMsg(e, 'Cannot read the router configuration');
   } finally {
@@ -413,7 +442,9 @@ async function write(cfg: RouterConfig) {
     model.value = JSON.parse(JSON.stringify(cfg));
     if (loaded.value) loaded.value.from = 'tf-router.json';
     dirty.value = false;
+    savedAt.value = new Date();
     notice.value = 'Saved. The router reloads the new rules in about a minute.';
+    watchHealth();
   } catch (e: any) {
     error.value = errMsg(e, 'Cannot save tf-router-config');
   } finally {
@@ -473,6 +504,28 @@ function close() {
       >
         {{ fromLabel }}
       </Banner>
+      <Banner
+        v-if="health && health.state === 'failing'"
+        color="error"
+      >
+        <b>The router is not running.</b> {{ health.message }}
+        <div class="small">
+          Requests to <code>auto</code> fail with a connection error until it starts. Fix the configuration and Apply; the router restarts by itself.
+        </div>
+      </Banner>
+      <Banner
+        v-else-if="health && health.state !== 'running'"
+        color="warning"
+      >
+        {{ health.state === 'missing' ? health.message : `The router is starting: ${ health.message }` }}
+      </Banner>
+      <Banner
+        v-if="unavailableDefault"
+        color="warning"
+      >
+        The default model <b>{{ model?.defaultModel }}</b> is not running (no ready replicas). Requests that match no rule fail.
+        Scale it up, or pick a running model as default.
+      </Banner>
 
       <template v-if="model">
         <!-- Models -->
@@ -519,6 +572,12 @@ function close() {
                     :class="m.source === 'ngc' || m.source === 'aim' ? 'text-warning' : 'text-muted'"
                   >
                     {{ sourceLabel(m) }}
+                  </div>
+                  <div
+                    v-if="unavailable[m.name]"
+                    class="small danger"
+                  >
+                    {{ unavailable[m.name] }}
                   </div>
                 </td>
                 <td>
@@ -911,6 +970,18 @@ function close() {
           <p class="text-muted small">
             Runs against the configuration that is live now, not the unsaved form. Test calls use the factory admin key and are not billed to tenants.
           </p>
+          <p
+            v-if="dirty"
+            class="small text-warning"
+          >
+            You have unsaved changes: Apply first to test them.
+          </p>
+          <p
+            v-if="health && health.state !== 'running'"
+            class="small danger"
+          >
+            The router is not running, so the test will fail.
+          </p>
           <div class="test-row">
             <input
               v-model="test.text"
@@ -975,7 +1046,23 @@ function close() {
         </ul>
       </Banner>
       <div class="apply-buttons">
-        <span class="text-muted small">{{ dirty ? 'Unsaved changes' : '' }}</span>
+        <span
+          class="small apply-status"
+          role="status"
+          aria-live="polite"
+        >
+          <template v-if="apply.busy">Applying…</template>
+          <template v-else-if="dirty"><span class="text-warning">Unsaved changes</span></template>
+          <template v-else-if="savedAt">
+            <i class="icon icon-checkmark text-success" /> Saved at {{ hhmm(savedAt) }} ·
+            <span v-if="health?.state === 'running'">router running; it picks up the change within about a minute</span>
+            <span
+              v-else-if="health?.state === 'failing'"
+              class="danger"
+            >router not running: {{ health.message }}</span>
+            <span v-else>router {{ health?.state || 'checking' }}…</span>
+          </template>
+        </span>
         <button
           class="btn role-secondary"
           type="button"
@@ -986,7 +1073,8 @@ function close() {
         <button
           class="btn role-primary"
           type="button"
-          :disabled="apply.busy"
+          :disabled="apply.busy || (!dirty && loaded?.from === 'tf-router.json')"
+          :title="!dirty && loaded?.from === 'tf-router.json' ? 'Nothing to apply' : ''"
           @click="startApply"
         >
           {{ apply.busy ? 'Applying…' : 'Apply' }}
@@ -1207,7 +1295,8 @@ input.invalid { border-color: var(--error); }
 .apply-bar { position: sticky; bottom: 0; margin: auto -24px 0; padding: 12px 24px; border-top: 1px solid var(--border); background: var(--body-bg); }
 .apply-bar ul { margin: 6px 0 0 18px; }
 .apply-buttons { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
-.apply-buttons .text-muted { flex: 1; }
+.apply-buttons .text-muted, .apply-status { flex: 1; }
+.text-success { color: var(--success); }
 .modal-body { padding: 20px 24px; }
 .modal-body h3 { margin-bottom: 12px; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }

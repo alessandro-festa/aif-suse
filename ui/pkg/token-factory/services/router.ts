@@ -115,6 +115,19 @@ export function defaultReasoning(...names: string[]): Reasoning {
   return null;
 }
 
+/**
+ * Reasoning as vLLM-SR v0.5 must receive it. A chat_template_kwargs family (enable_thinking) can be switched off — the
+ * router sends enable_thinking=false — but its validator only allows use_reasoning=false when the family says so
+ * (modes with "disabled", a `disabled` value or an activation_parameter). Without it the family counts as
+ * "always-on" and every rule or default route with reasoning off makes the router refuse the whole config.
+ */
+export function wireReasoning(r: Reasoning): Reasoning {
+  if (!r || !('type' in r) || r.type !== 'chat_template_kwargs') return r;
+  if (r.modes || r.disabled || r.activation_parameter) return r;
+
+  return { ...r, modes: ['enabled', 'disabled'], default_mode: 'enabled' };
+}
+
 // ---------- parsing ----------
 
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
@@ -272,7 +285,7 @@ export function generateConfigYaml(model: RouterConfig, previousConfigYaml = '')
       models:   model.models.map(m => ({
         name:              m.name,
         provider_model_id: m.providerModelId,
-        ...(m.reasoning ? { reasoning: m.reasoning } : {}),
+        ...(m.reasoning ? { reasoning: wireReasoning(m.reasoning) } : {}),
         backend_refs:      m.backends.map(b => ({ name: b.name, provider: 'vllm', endpoint: b.endpoint, protocol: 'http', weight: b.weight })),
       })),
     },
@@ -797,4 +810,84 @@ export async function installRouter(store: Dispatchable, f: Pick<Factory, 'clust
   }).catch((e: any) => {
     if ((e?._status || e?.status) !== 409) throw e;
   });
+}
+
+// ---------- router and model health (shown in Router settings) ----------
+
+export interface RouterHealth {
+  state:   'running' | 'starting' | 'failing' | 'missing';
+  /** Why it is failing: the router's fatal log line (e.g. a config it rejected), or the container state. */
+  message: string;
+}
+
+/** Is the factory's vLLM-SR running? On a crash loop, the reason from the last run's fatal log line. */
+export async function routerHealth(store: Dispatchable, f: Pick<Factory, 'cluster' | 'namespace'>): Promise<RouterHealth> {
+  const base = `${ k8sBase(f.cluster) }/api/v1/namespaces/${ encodeURIComponent(f.namespace) }/pods`;
+  const res = await store.dispatch('rancher/request', { url: `${ base }?labelSelector=${ encodeURIComponent('app.kubernetes.io/name=semantic-router') }`, timeout: REQUEST_TIMEOUT });
+  const pods: any[] = (res?.items || []).filter((p: any) => !p?.metadata?.deletionTimestamp);
+
+  if (!pods.length) return { state: 'missing', message: 'No router pod in this factory (is tf-router installed?)' };
+  if (pods.some(p => (p?.status?.containerStatuses || [])[0]?.ready)) return { state: 'running', message: '' };
+  const p = pods[0];
+  const cs = (p?.status?.containerStatuses || [])[0] || {};
+  const waiting = cs.state?.waiting?.reason || '';
+
+  if (!(cs.restartCount > 0) && waiting !== 'CrashLoopBackOff') {
+    return { state: 'starting', message: waiting || 'Starting (the first start downloads the classifier models)' };
+  }
+  let reason = cs.lastState?.terminated?.reason || waiting || 'Restarting';
+
+  try {
+    const log: string = await store.dispatch('rancher/request', {
+      url: `${ base }/${ p.metadata.name }/log?previous=true&tailLines=40`, timeout: REQUEST_TIMEOUT, headers: { Accept: 'text/plain' }, responseType: 'text',
+    });
+
+    reason = fatalFromLog(typeof log === 'string' ? log : String((log as any)?.data ?? '')) || reason;
+  } catch { /* no previous log */ }
+
+  return { state: 'failing', message: reason };
+}
+
+/** The error of the last `"level":"fatal"` JSON log line of vLLM-SR, if any. */
+export function fatalFromLog(log: string): string {
+  const lines = log.split('\n').filter(l => l.includes('"level":"fatal"'));
+
+  for (const l of lines.reverse()) {
+    try {
+      const j = JSON.parse(l.slice(l.indexOf('{')));
+
+      return [j.msg, j.error].filter(Boolean).join(': ');
+    } catch { /* not JSON */ }
+  }
+
+  return '';
+}
+
+/**
+ * Models whose backends have no ready endpoints on the factory's cluster (e.g. a NIM scaled to 0): requests the
+ * router sends there fail with a connection error. Only Service endpoints (<svc>.<ns>.svc…) are checked; external
+ * addresses (other clusters) are not. Returns model name -> message.
+ */
+export async function unavailableModels(store: Dispatchable, cfg: RouterConfig, factoryCluster: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+
+  await Promise.all(cfg.models.map(async(m) => {
+    if (m.cluster && m.cluster !== factoryCluster) return;
+    const results = await Promise.all(m.backends.map(async(b) => {
+      const mt = b.endpoint.match(/^([a-z0-9-]+)\.([a-z0-9-]+)\.svc(\.|:|$)/);
+
+      if (!mt) return true;
+      try {
+        const ep = await store.dispatch('rancher/request', { url: `${ k8sBase(factoryCluster) }/api/v1/namespaces/${ mt[2] }/endpoints/${ mt[1] }`, timeout: REQUEST_TIMEOUT });
+
+        return (ep?.subsets || []).some((s: any) => (s?.addresses || []).length);
+      } catch (e: any) {
+        return !is404(e) && true;
+      }
+    }));
+
+    if (results.length && !results.some(Boolean)) out[m.name] = 'not running (no ready replicas): requests routed here fail';
+  }));
+
+  return out;
 }
