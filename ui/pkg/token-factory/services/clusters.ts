@@ -15,6 +15,21 @@ export function clusterName(id: string | undefined | null): string {
   return names[id] || id;
 }
 
+/** Ids of all clusters Rancher knows (after loadClusterNames), 'local' first. */
+export function clusterIds(): string[] {
+  return ['local', ...Object.keys(names).filter(id => id !== 'local').sort()];
+}
+
+/**
+ * Ids of all clusters, for reading engine catalogs everywhere: a model may run on a cluster without a factory and
+ * still be routed to (TF-SR-035). Unreachable clusters are skipped by the callers (Promise.allSettled).
+ */
+export async function allClusterIds(store: Dispatchable, extra: string[] = []): Promise<string[]> {
+  await loadClusterNames(store);
+
+  return [...new Set([...clusterIds(), ...extra])];
+}
+
 /** Loads all cluster display names once; later calls reuse the same request. */
 export function loadClusterNames(store: Dispatchable): Promise<void> {
   if (!loading) {

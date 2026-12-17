@@ -16,7 +16,7 @@ import { vendorBadge, type PackState } from '../services/packs';
 import type { NgcModel } from '../services/ngc';
 import type { AimModel } from '../services/aim';
 import {
-  DOMAINS, PII_SIGNAL, loadRouter, saveRouter, validate, detectHardware, hardwareMismatches, withoutModels, renumber,
+  DOMAINS, PII_SIGNAL, loadRouter, saveRouter, validate, detectHardware, hardwareMismatchesByCluster, modelClusters, withoutModels, renumber,
   modelFromEntry, modelFromNgc, modelFromAim, uniqueName, reasoningKind, reasoningFor, saveRouterPrice, testPrompt,
   type RouterConfig, type RouterModel, type RouterRule, type LoadedRouter, type Mismatch, type ReasoningKind, type PromptResult,
 } from '../services/router';
@@ -176,7 +176,7 @@ const pickGroups = computed<PickGroup[]>(() => {
     for (const e of registered.filter(x => (x.vendor || 'neutral') === v)) {
       if (hit(e.data.displayName, e.data.name, e.data.servedModel)) {
         deployed.push({
-          key: `r:${ e.cluster }/${ e.namespace }/${ e.name }`, vendor: v, title: e.data.displayName || e.data.name || e.name, sub: `${ e.data.servedModel } · Platform Catalog${ e.data.accelerator ? ` · ${ e.data.accelerator }` : '' }`, deployed: true, make: () => modelFromEntry(e),
+          key: `r:${ e.cluster }/${ e.namespace }/${ e.name }`, vendor: v, title: e.data.displayName || e.data.name || e.name, sub: `${ e.data.servedModel } · Platform Catalog${ e.data.accelerator ? ` · ${ e.data.accelerator }` : '' }${ e.cluster !== 'local' ? ` · on ${ displayClusterName(e.cluster) }` : '' }`, deployed: true, make: () => modelFromEntry(e, props.factory.cluster),
         });
       }
     }
@@ -356,6 +356,7 @@ async function runTest() {
 
 const apply = reactive({
   busy: false, errors: [] as string[], mismatches: [] as Mismatch[], summary: '', clusterName: '', dialog: false,
+  summaries: {} as Record<string, string>,
 });
 
 async function clusterName(): Promise<string> {
@@ -372,12 +373,19 @@ async function startApply() {
   if (apply.errors.length) return;
   apply.busy = true;
   try {
-    const [hw, name] = await Promise.all([detectHardware(store, props.factory.cluster, props.packs.all), clusterName()]);
-    const mm = hardwareMismatches(model.value, hw.detected);
+    // each model is checked on the cluster it runs on (TF-SR-035): the factory's, or its own
+    const clusters = modelClusters(model.value, props.factory.cluster);
+    const [hws, name] = await Promise.all([
+      Promise.all(clusters.map(c => detectHardware(store, c, props.packs.all))),
+      clusterName(),
+    ]);
+    const byCluster = Object.fromEntries(clusters.map((c, i) => [c, hws[i].detected]));
+    const mm = hardwareMismatchesByCluster(model.value, props.factory.cluster, byCluster);
 
     if (mm.length) {
+      apply.summaries = Object.fromEntries(clusters.map((c, i) => [c, hws[i].summary]));
       Object.assign(apply, {
-        mismatches: mm, summary: hw.summary, clusterName: name, dialog: true, busy: false,
+        mismatches: mm, summary: hws[0].summary, clusterName: name, dialog: true, busy: false,
       });
 
       return;
@@ -523,7 +531,21 @@ function close() {
                     class="text-muted small"
                   >Neutral</span>
                   <div class="text-muted small">
-                    {{ m.accelerator || '—' }}
+                    <span
+                      v-if="m.accelerator === 'cpu'"
+                      class="cpu-badge"
+                      title="Runs on CPU (no GPU)"
+                    >CPU</span>
+                    <template v-else>
+                      {{ m.accelerator || '—' }}
+                    </template>
+                  </div>
+                  <div
+                    class="small"
+                    :class="m.cluster ? 'text-info' : 'text-muted'"
+                    :title="m.cluster ? 'Runs on another cluster than the factory: the router reaches it at its external endpoint' : ''"
+                  >
+                    on {{ displayClusterName(m.cluster || props.factory.cluster) }}
                   </div>
                 </td>
                 <td>
@@ -1084,13 +1106,13 @@ function close() {
       @close="apply.dialog = false"
     >
       <div class="modal-body">
-        <h3>Hardware not found on {{ apply.clusterName }}</h3>
+        <h3>Hardware not found</h3>
         <Banner color="warning">
           <div
             v-for="m in apply.mismatches"
             :key="m.model"
           >
-            <b>{{ m.model }}</b> ({{ vendorLabel(m.vendor) }} {{ m.accelerator || 'GPU' }}) can't run on {{ apply.clusterName }}: no {{ vendorLabel(m.vendor) }} GPUs detected (this cluster has {{ apply.summary }}).
+            <b>{{ m.model }}</b> ({{ vendorLabel(m.vendor) }} {{ m.accelerator || 'GPU' }}) can't run on {{ displayClusterName(m.cluster || props.factory.cluster) }}: no {{ vendorLabel(m.vendor) }} GPUs detected (that cluster has {{ apply.summaries[m.cluster || props.factory.cluster] || apply.summary }}).
           </div>
         </Banner>
         <p class="text-muted small">
@@ -1201,4 +1223,13 @@ input.invalid { border-color: var(--error); }
 .pick-item:hover { border-color: var(--primary); }
 .pi-title { font-weight: 600; }
 .nd { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--warning); border: 1px dashed var(--warning); border-radius: 10px; padding: 0 6px; }
+.cpu-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
 </style>

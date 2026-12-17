@@ -41,6 +41,11 @@ export interface RouterModel {
   accelerator:     string;
   source:          ModelSource;
   catalogRef?:     string;
+  /**
+   * Cluster id the model's backends run on, when it is not the factory's cluster (multi-cluster routing,
+   * TF-SR-035). Its endpoints are then the catalog's external apiBase, and its hardware is checked there.
+   */
+  cluster?:        string;
   reasoning:       Reasoning;
   backends:        RouterBackend[];
 }
@@ -92,6 +97,14 @@ export function reasoningFor(kind: ReasoningKind, current: Reasoning = null): Re
   return current;
 }
 
+/**
+ * Reasoning control for Ollama (tf-engine-ollama): its OpenAI API takes a top-level reasoning_effort; rules with
+ * reasoning off send "none" (Qwen3.5 thinks by default, which is slow on CPU).
+ */
+export const OLLAMA_REASONING: Reasoning = {
+  type: 'top_level_reasoning_effort', parameter: 'reasoning_effort', levels: ['none', 'low', 'medium', 'high'], default: 'medium', disabled: 'none',
+};
+
 /** Default reasoning control by model family: Qwen3 → family qwen3, Nemotron 3.x → enable_thinking, else none. */
 export function defaultReasoning(...names: string[]): Reasoning {
   const s = names.join(' ').toLowerCase();
@@ -128,6 +141,7 @@ function normModel(m: any): RouterModel | null {
     accelerator:     str(m.accelerator),
     source:          (['registered', 'ngc', 'aim', 'manual'].includes(m.source) ? m.source : 'manual') as ModelSource,
     ...(m.catalogRef ? { catalogRef: str(m.catalogRef) } : {}),
+    ...(str(m.cluster) ? { cluster: str(m.cluster) } : {}),
     reasoning:       normReasoning(m.reasoning),
     backends:        arr(m.backends).map((b: any) => ({ name: str(b?.name, 'default'), endpoint: str(b?.endpoint), weight: Number(b?.weight) || 0 })),
   };
@@ -198,6 +212,7 @@ export function deriveFromConfigYaml(configYaml: string, entries: CatalogEntry[]
       accelerator:     entry?.data.accelerator || '',
       source:          entry ? 'registered' : 'manual',
       ...(entry ? { catalogRef: entry.data.name || entry.name } : {}),
+      ...(entry && entry.cluster !== 'local' && endpointKey(entry.data.apiBase) === endpointKey(backends[0]?.endpoint || '') && entry.data.apiBaseInCluster ? { cluster: entry.cluster } : {}),
       reasoning:       normReasoning(m?.reasoning),
       backends,
     } as RouterModel;
@@ -353,9 +368,15 @@ export function withoutModels(model: RouterConfig, names: string[]): RouterConfi
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-._]+|[-._]+$/g, '').slice(0, 63);
 const dns = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63);
 
-/** A registered Platform Catalog entry (it has an endpoint). */
-export function modelFromEntry(e: CatalogEntry): RouterModel {
+/**
+ * A registered Platform Catalog entry (it has an endpoint). With the factory's cluster given, an entry from another
+ * cluster keeps its cluster and uses apiBase (reachable from outside); one on the factory's cluster prefers
+ * apiBaseInCluster when the engine publishes both.
+ */
+export function modelFromEntry(e: CatalogEntry, factoryCluster?: string): RouterModel {
   const name = slug(e.data.name || e.name);
+  const remote = !!factoryCluster && e.cluster !== 'local' && e.cluster !== factoryCluster;
+  const apiBase = remote ? e.data.apiBase : (e.data.apiBaseInCluster || e.data.apiBase);
 
   return {
     name,
@@ -365,8 +386,9 @@ export function modelFromEntry(e: CatalogEntry): RouterModel {
     accelerator:     e.data.accelerator || '',
     source:          'registered',
     catalogRef:      e.data.name || e.name,
-    reasoning:       defaultReasoning(e.data.servedModel || '', e.data.name || '', e.data.displayName || ''),
-    backends:        [{ name: slug(e.data.engine || 'default') || 'default', endpoint: endpointOf(e.data.apiBase || ''), weight: 100 }],
+    ...(remote ? { cluster: e.cluster } : {}),
+    reasoning:       e.data.engine === 'ollama' ? { ...OLLAMA_REASONING as object } as Reasoning : defaultReasoning(e.data.servedModel || '', e.data.name || '', e.data.displayName || ''),
+    backends:        [{ name: slug(e.data.engine || 'default') || 'default', endpoint: endpointOf(apiBase || ''), weight: 100 }],
   };
 }
 
@@ -520,13 +542,35 @@ export async function detectHardware(store: Dispatchable, cluster: string, packs
   return evaluateHardware(packs, nodes, slices);
 }
 
-export interface Mismatch { model: string; displayName: string; vendor: string; accelerator: string }
+export interface Mismatch { model: string; displayName: string; vendor: string; accelerator: string; cluster?: string }
 
 /** Models whose vendor's GPUs were not detected (false, not 'unknown'). Vendor-neutral models are never flagged. */
 export function hardwareMismatches(model: RouterConfig, detected: Detected): Mismatch[] {
   return model.models
     .filter(m => m.vendor && m.vendor !== 'neutral' && detected[m.vendor] === false)
     .map(m => ({ model: m.name, displayName: m.displayName, vendor: m.vendor, accelerator: m.accelerator }));
+}
+
+/** Clusters the router's models run on: the factory's cluster plus each model's own cluster (TF-SR-035). */
+export function modelClusters(model: RouterConfig, factoryCluster: string): string[] {
+  return [...new Set([factoryCluster, ...model.models.map(m => m.cluster || factoryCluster)])];
+}
+
+/**
+ * Per-cluster hardware check: each model is checked against what was detected on the cluster it runs on (its
+ * `cluster`, else the factory's). CPU and vendor-neutral models are never flagged; clusters not in `byCluster`
+ * count as unknown.
+ */
+export function hardwareMismatchesByCluster(model: RouterConfig, factoryCluster: string, byCluster: Record<string, Detected>): Mismatch[] {
+  return model.models
+    .filter((m) => {
+      const d = byCluster[m.cluster || factoryCluster];
+
+      return !!d && m.vendor && m.vendor !== 'neutral' && m.accelerator !== 'cpu' && d[m.vendor] === false;
+    })
+    .map(m => ({
+      model: m.name, displayName: m.displayName, vendor: m.vendor, accelerator: m.accelerator, cluster: m.cluster || factoryCluster,
+    }));
 }
 
 // ---------- load / save ----------

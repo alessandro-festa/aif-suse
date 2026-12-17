@@ -4,7 +4,8 @@ import { load as yamlLoad } from 'js-yaml';
 import {
   generateConfigYaml, deriveFromConfigYaml, parseRouterJson, validate, hardwareMismatches, withoutModels, matchDetect,
   evaluateHardware, detectHardware, modelFromEntry, modelFromNgc, modelFromAim, defaultReasoning, endpointOf, renumber,
-  routingFrom, routerConfigMap, saveRouter, loadRouter, isRouterOffering, type RouterConfig,
+  routingFrom, routerConfigMap, saveRouter, loadRouter, isRouterOffering, hardwareMismatchesByCluster, modelClusters,
+  OLLAMA_REASONING, type RouterConfig,
 } from '../services/router';
 import { BUILTIN_PACKS, parsePack } from '../services/packs';
 import type { CatalogEntry } from '../services/token-factory';
@@ -346,5 +347,80 @@ describe('API', () => {
     expect(isRouterOffering({ engine: '', apiBase: 'http://vllm-sr:8899/v1' })).toBe(true);
     expect(isRouterOffering({ engine: 'vllm-sr', apiBase: '' })).toBe(true);
     expect(isRouterOffering({ engine: 'nim-pool', apiBase: 'http://nim:8000/v1' })).toBe(false);
+  });
+});
+
+describe('multi-cluster routing (TF-SR-035)', () => {
+  const edge = (): CatalogEntry => ({
+    cluster: 'c-edge', namespace: 'ns-models', name: 'tf-catalog-qwen3-5-0-8b-cpu', labels: {}, vendor: '', managed: true,
+    data: {
+      name: 'qwen3.5-0.8b-cpu', displayName: 'Qwen3.5 0.8B (CPU, Ollama)', engine: 'ollama', accelerator: 'cpu', servedModel: 'qwen3.5:0.8b',
+      apiBase: 'http://169.254.100.1:31434/v1', apiBaseInCluster: 'http://ollama.ns-models.svc.cluster.local:11434/v1',
+    },
+  });
+
+  it('a model from another cluster keeps its cluster and uses the external endpoint', () => {
+    const m = modelFromEntry(edge(), 'c-gpu');
+
+    expect(m.cluster).toBe('c-edge');
+    expect(m.backends[0].endpoint).toBe('169.254.100.1:31434');
+    expect(m.providerModelId).toBe('qwen3.5:0.8b');
+    expect(m.accelerator).toBe('cpu');
+  });
+
+  it('a model on the factory cluster uses the in-cluster endpoint and has no cluster', () => {
+    const m = modelFromEntry(edge(), 'c-edge');
+
+    expect(m.cluster).toBeUndefined();
+    expect(m.backends[0].endpoint).toBe('ollama.ns-models.svc.cluster.local:11434');
+  });
+
+  it('without the factory cluster the behaviour is unchanged', () => {
+    const m = modelFromEntry(ENTRIES[1]);
+
+    expect(m.cluster).toBeUndefined();
+    expect(m.backends[0].endpoint).toBe('qwen3-4b-vllm.ns-models.svc.cluster.local:8000');
+  });
+
+  it('Ollama models get the top-level reasoning_effort control, "none" when reasoning is off', () => {
+    const m = modelFromEntry(edge(), 'c-gpu');
+
+    expect(m.reasoning).toEqual(OLLAMA_REASONING);
+    const cfg: RouterConfig = { ...base(), models: [...base().models, m] };
+    const y: any = yamlLoad(generateConfigYaml(cfg));
+    const out = y.providers.models.find((x: any) => x.name === m.name);
+
+    expect(out.reasoning).toMatchObject({ type: 'top_level_reasoning_effort', parameter: 'reasoning_effort', disabled: 'none' });
+    expect(out.backend_refs[0].endpoint).toBe('169.254.100.1:31434');
+  });
+
+  it('the cluster survives tf-router.json round trips', () => {
+    const cfg: RouterConfig = { ...base(), models: [...base().models, modelFromEntry(edge(), 'c-gpu')] };
+    const back = parseRouterJson(JSON.stringify(cfg));
+
+    expect(back.models.find(m => m.name === 'qwen3.5-0.8b-cpu')?.cluster).toBe('c-edge');
+    expect(back.models.find(m => m.name === 'nemotron')?.cluster).toBeUndefined();
+  });
+
+  it('modelClusters lists the factory cluster and each model cluster once', () => {
+    const cfg: RouterConfig = { ...base(), models: [...base().models, modelFromEntry(edge(), 'c-gpu')] };
+
+    expect(modelClusters(cfg, 'c-gpu')).toEqual(['c-gpu', 'c-edge']);
+  });
+
+  it('hardware is checked on the cluster each model runs on; CPU models are never flagged', () => {
+    const amdRemote = { ...base().models[2], cluster: 'c-amd' };
+    const cfg: RouterConfig = { ...base(), models: [base().models[0], amdRemote, modelFromEntry(edge(), 'c-gpu')] };
+
+    // the AMD model runs on c-amd, which has AMD GPUs: no mismatch even though the factory cluster has none
+    expect(hardwareMismatchesByCluster(cfg, 'c-gpu', {
+      'c-gpu': { nvidia: true, amd: false }, 'c-amd': { nvidia: false, amd: true }, 'c-edge': { nvidia: false, amd: false },
+    })).toEqual([]);
+    // the same model on a cluster without AMD is flagged with that cluster
+    expect(hardwareMismatchesByCluster(cfg, 'c-gpu', {
+      'c-gpu': { nvidia: true, amd: false }, 'c-amd': { nvidia: false, amd: false }, 'c-edge': { nvidia: false, amd: false },
+    })).toEqual([{ model: 'gpt-oss-20b', displayName: 'gpt-oss', vendor: 'amd', accelerator: 'amd-instinct-mi300x', cluster: 'c-amd' }]);
+    // an unread cluster counts as unknown
+    expect(hardwareMismatchesByCluster(cfg, 'c-gpu', { 'c-gpu': { nvidia: true, amd: false } })).toEqual([]);
   });
 });

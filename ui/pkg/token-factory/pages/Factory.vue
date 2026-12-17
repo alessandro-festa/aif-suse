@@ -8,7 +8,7 @@ import { LabeledInput } from '@components/Form/LabeledInput';
 import LabeledSelect from '@shell/components/form/LabeledSelect';
 import AppModal from '@shell/components/AppModal';
 import Loading from '@shell/components/Loading';
-import { clusterName, loadClusterNames } from '../services/clusters';
+import { allClusterIds, clusterName, loadClusterNames } from '../services/clusters';
 import StackedBars from '../components/StackedBars.vue';
 import CapMeter from '../components/CapMeter.vue';
 import SecretOnce from '../components/SecretOnce.vue';
@@ -93,7 +93,7 @@ async function loadVendorInfo() {
   const f = factory.value;
 
   if (!f) return;
-  const [entries, p] = await Promise.all([listPlatformCatalog(store, [...new Set(['local', f.cluster])]).catch(() => []), loadPacks(store)]);
+  const [entries, p] = await Promise.all([allClusterIds(store, [f.cluster]).then(cs => listPlatformCatalog(store, cs)).catch(() => []), loadPacks(store)]);
 
   catalogEntries.value = entries;
   packState.value = p;

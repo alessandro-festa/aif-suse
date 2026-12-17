@@ -11,6 +11,7 @@
 // same contract tf-api and the tenant portal use (aif-tf docs/prd/PRD-05, ADR-0003).
 // M3 replaces this direct access with the operator's /api/v1/tokenfactory/proxy and
 // moves these pages into aif-ui behind Settings → Modules.
+import { allClusterIds } from './clusters';
 import type { AIWorkload } from '../types/aiworkload';
 import { entryVendor, entryTitle, VENDOR_LABEL } from './packs';
 
@@ -879,7 +880,8 @@ export function catalogEntryFor(o: Pick<Offering, 'catalogRef' | 'apiBase'>, ent
 /** Catalog entries with the factories that offer each one (matched on the upstream api_base). */
 export async function loadCatalog(store: Dispatchable): Promise<{ items: CatalogItem[]; factories: Factory[] }> {
   const factories = await listFactories(store);
-  const clusters = [...new Set(['local', ...factories.map(f => f.cluster)])];
+  // every cluster, not only factory clusters: engines on edge clusters serve factories elsewhere (TF-SR-035)
+  const clusters = await allClusterIds(store, factories.map(f => f.cluster));
   const [entries, offerSets] = await Promise.all([
     listPlatformCatalog(store, clusters),
     Promise.all(factories.map(f => listOfferings(store, f).then(o => ({ f, o }), () => ({ f, o: null as Offering[] | null })))),
